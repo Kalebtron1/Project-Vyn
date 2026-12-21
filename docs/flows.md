@@ -89,16 +89,58 @@ balance is not 0)
   ─▶ NFTModal, mint saved to local history, refresh
 ```
 
-**Formula** (`api/_scoring-core.mjs`):
+**Formula** (`api/_scoring-core.mjs`, the single source of truth for local and production):
 
 ```
 if txCount < 3: score = 0, tier 0 (not eligible)
 retention = min(position / totalDeposited, 1)
-activity  = log10(txCount + 1)
-score     = retention × activity × 100        (× 0.2 if position < 10 % of totalDeposited)
-score     = min(score, 1000)
+activity  = clamp((log10(txCount + 1) - log10(4)) / (log10(101) - log10(4)), 0, 1)
+            0 at the 3-tx minimum, 1 from 100 tx
+volume    = clamp(log10(1 + totalDeposited / 10) / log10(1 + 10000 / 10), 0, 1)
+            1 from 10,000 USDC deposited
+score     = 1000 × retention × volume × (0.3 + 0.7 × activity)
+            (× 0.2 if position < 10 % of totalDeposited)
 tier      = ≥1000 Platino · ≥500 Diamante · ≥150 Oro · ≥50 Plata · else Bronce
 ```
+
+Every factor is clamped, so the score is bounded in 0–1000 and Platino (exactly 1000) needs
+100 tx **and** 10,000 USDC deposited **and** full retention. Volume multiplies the whole
+score, so many micro-operations on little capital cannot buy a tier, and a huge deposit with
+the minimum history stops at Oro (max 300).
+
+Reachability with full retention (no withdrawals):
+
+| Tier | Score | Example |
+|---|---|---|
+| Plata | ≥ 50 | 3 tx and about 22 USDC |
+| Oro | ≥ 150 | 10 tx and about 65 USDC |
+| Diamante | ≥ 500 | 30 tx and about 1,050 USDC |
+| Platino | 1000 | 100 tx and 10,000 USDC |
+
+Before (`log10(txCount + 1) × 100`) Oro needed about 31 tx, Diamante about 100,000 tx and
+Platino about 10^10 tx, and deposit volume had no effect.
+
+| User | Before | After |
+|---|---|---|
+| 3 tx, 20 USDC | 60.21 Plata | 47.71 Bronce |
+| 3 tx, 100 USDC | 60.21 Plata | 104.12 Plata |
+| 10 tx, 500 USDC | 104.14 Plata | 295.54 Oro |
+| 30 tx, 2,000 USDC | 149.14 Plata | 571.06 Diamante |
+| 100 tx, 10,000 USDC | 200.43 Oro | 1000 Platino |
+| 3 tx, 50,000 USDC | 60.21 Plata | 300 Oro |
+| 1,000 tx, 200 USDC | 300.04 Oro | 440.68 Oro |
+| 30 tx, 2,000 deposited, 2,300 now (yield) | 149.14 Plata | 571.06 Diamante |
+| 30 tx, 2,000 deposited, 1,000 left | 74.57 Plata | 285.53 Oro |
+| 30 tx, 2,000 deposited, 100 left (drained) | 1.49 Bronce | 5.71 Bronce |
+| 100 tx, 10,000 deposited, 500 left (drained) | 2 Bronce | 10 Bronce |
+
+"Retention" is the share of the deposited amount still in the position. The staking_pool
+stores no timestamps, so time held cannot be derived from its aggregates; scoring it needs a
+contract change (and a redeploy, see [migration](contracts/migration.md)).
+
+Anomaly check (`isScoreAnomalous`): a result is flagged, and the mint blocked with 422, if
+`score > 1000` or `retention > 1`. Both are invariants of the formula, so this only fires if
+a clamp breaks or the result is tampered with.
 
 The contract stores whatever tier is minted, including a lower one if the score dropped. It
 only rejects minting the same tier twice.
