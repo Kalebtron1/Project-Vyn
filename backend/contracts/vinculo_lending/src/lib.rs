@@ -25,7 +25,7 @@ pub enum DataKey {
 }
 
 #[contracttype]
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Loan {
     /// Principal desembolsado (sin intereses).
     pub principal: i128,
@@ -265,3 +265,6 @@ fn max_principal_for_tier(tier: u32) -> i128 {
         _ => 0,
     }
 }
+
+#[cfg(test)]
+mod test;
