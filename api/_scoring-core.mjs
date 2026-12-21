@@ -23,6 +23,26 @@ import {
 const DEFAULT_RPC_URL = "https://soroban-testnet.stellar.org";
 export const MIN_TX_REQUIRED = 3;
 
+// Curva de scoring (recalibrada, issue #95). Todos los componentes se CLAMPEAN, así que
+// cada cota se alcanza exactamente y el score nunca pasa de MAX_SCORE.
+export const MAX_SCORE = 1000;
+// Actividad: escala log10 desde el mínimo elegible (A = 0) hasta ACTIVITY_SATURATION_TX (A = 1).
+export const ACTIVITY_SATURATION_TX = 100;
+// Volumen: escala log10 de totalDeposited / VOLUME_UNIT; V = 1 desde VOLUME_SATURATION (USDC).
+export const VOLUME_UNIT = 10;
+export const VOLUME_SATURATION = 10_000;
+// El volumen escala TODO el score (multiplicador) y la actividad lo modula entre
+// ACTIVITY_FLOOR (mínimo elegible) y 1 (saturada). Así miles de micro-operaciones con
+// poco capital no suben de tier, y un depósito enorme con 3 tx no pasa de Oro.
+export const ACTIVITY_FLOOR = 0.3;
+// Umbrales de tier: [score mínimo, tier, nombre], de mayor a menor.
+export const TIER_THRESHOLDS = [
+  [1000, 4, "Platino"],
+  [500, 3, "Diamante"],
+  [150, 2, "Oro"],
+  [50, 1, "Plata"],
+];
+
 /**
  * Reputación financiera a partir de los agregados on-chain del staking_pool.
  *
@@ -34,18 +54,22 @@ export const MIN_TX_REQUIRED = 3;
  *
  *  retentionRate  — min(position / totalDeposited, 1). Capado a 1 para que el
  *                   rendimiento no infle el score por encima de retención plena.
- *  activityFactor — log10(txCount + 1). Premia la actividad sin que un montón de
- *                   micro-operaciones dispare el score.
- *  normalizedVolume — 1 cuando hay volumen depositado. El ponderado temporal por
- *                   depósito (decay de 30 días) no es derivable de los agregados
- *                   on-chain; se reintroducirá en el rediseño "hybrid scoring".
+ *                   El contrato no guarda fechas, así que "tiempo retenido" no es
+ *                   derivable; la retención mide cuánto del ingreso sigue dentro.
+ *  activityFactor — A = clamp((log10(txCount + 1) - log10(MIN_TX_REQUIRED + 1)) /
+ *                   (log10(ACTIVITY_SATURATION_TX + 1) - log10(MIN_TX_REQUIRED + 1)), 0, 1).
+ *                   0 con el mínimo de 3 tx, 1 desde 100 tx.
+ *  volumeFactor   — V = clamp(log10(1 + totalDeposited / VOLUME_UNIT) / log10(1 + VOLUME_SATURATION / VOLUME_UNIT), 0, 1).
+ *                   1 desde 10 000 USDC depositados.
  *
- *  Fórmula final  — (normalizedVolume * retentionRate * activityFactor) * SCALE.
+ *  Fórmula final  — MAX_SCORE * retentionRate * V * (ACTIVITY_FLOOR + (1 - ACTIVITY_FLOOR) * A).
  *  Penalización por drenaje — si position < 10 % de totalDeposited, score *= 0.2.
  *
  * Umbrales de tier (sin cambios):
  *   >= 1000 → Platino (4) · >= 500 → Diamante (3) · >= 150 → Oro (2)
  *   >= 50   → Plata (1)   · < 50  → Bronce (0)
+ * Alcanzables con retención plena: Plata ≈ 3 tx y 22 USDC · Oro ≈ 10 tx y 65 USDC ·
+ * Diamante ≈ 30 tx y 1 050 USDC · Platino = 100 tx y 10 000 USDC.
  */
 export function computeFinancialReputation({ totalDeposited, totalWithdrawn, position, txCount }) {
   const deposited = Math.max(0, Number(totalDeposited) || 0);
@@ -67,33 +91,38 @@ export function computeFinancialReputation({ totalDeposited, totalWithdrawn, pos
     };
   }
 
-  // Consistencia de volumen — sin fechas por-tx on-chain, vale 1 si hubo depósitos.
-  const normalizedVolume = deposited > 0 ? 1 : 0;
+  const clamp01 = (x) => Math.min(Math.max(x, 0), 1);
 
   // Retención: posición viva vs. ingreso acumulado, capada a 1.
   const retentionRate = deposited > 0 ? Math.min(balance / deposited, 1) : 0;
 
-  // Actividad logarítmica.
-  const activityFactor = Math.log10(count + 1);
+  // Actividad logarítmica, normalizada entre el mínimo elegible y la saturación.
+  const logMin = Math.log10(MIN_TX_REQUIRED + 1);
+  const activityFactor = clamp01(
+    (Math.log10(count + 1) - logMin) / (Math.log10(ACTIVITY_SATURATION_TX + 1) - logMin)
+  );
 
-  // SCALE elegido para que un usuario consistente con ~10 tx y retención plena ronde ~100 pts.
-  const SCALE = 100;
-  let score = normalizedVolume * retentionRate * activityFactor * SCALE;
+  // Volumen logarítmico acotado: un depósito enorme no escala sin límite.
+  const volumeFactor = clamp01(
+    Math.log10(1 + deposited / VOLUME_UNIT) / Math.log10(1 + VOLUME_SATURATION / VOLUME_UNIT)
+  );
+
+  let score =
+    MAX_SCORE * retentionRate * volumeFactor * (ACTIVITY_FLOOR + (1 - ACTIVITY_FLOOR) * activityFactor);
 
   // Penalización por drenaje: balance por debajo del 10 % de lo depositado → -80 %.
   if (deposited > 0 && balance < deposited * 0.1) {
     score *= 0.2;
   }
 
-  // Tope duro en el techo de Platino para evitar scores desbocados.
-  score = Math.min(score, 1000);
+  // Tope duro en MAX_SCORE (los clamps ya lo garantizan; defensa ante cambios futuros).
+  score = Math.min(score, MAX_SCORE);
 
   let tier = 0;
   let tierName = "Bronce";
-  if (score >= 1000) { tier = 4; tierName = "Platino"; }
-  else if (score >= 500) { tier = 3; tierName = "Diamante"; }
-  else if (score >= 150) { tier = 2; tierName = "Oro"; }
-  else if (score >= 50)  { tier = 1; tierName = "Plata"; }
+  for (const [min, t, name] of TIER_THRESHOLDS) {
+    if (score >= min) { tier = t; tierName = name; break; }
+  }
 
   return {
     score: parseFloat(score.toFixed(2)),
@@ -108,16 +137,18 @@ export function computeFinancialReputation({ totalDeposited, totalWithdrawn, pos
     metrics: {
       retention: parseFloat(retentionRate.toFixed(2)),
       activity: parseFloat(activityFactor.toFixed(2)),
+      volume: parseFloat(volumeFactor.toFixed(2)),
       volumeIn: deposited,
       volumeOut: withdrawn,
     },
   };
 }
 
-// Bajo el scoring acotado (score <= 1000, retención <= 1) estos umbrales quedan latentes;
-// se revisarán con la recalibración del scoring. Un score anómalo bloquea el mint.
-const SCORE_ANOMALY_THRESHOLD = 2000;
-const RETENTION_ANOMALY_THRESHOLD = 5;
+// Alineados con el rango recalibrado: score <= MAX_SCORE y retención <= 1 son invariantes
+// de computeFinancialReputation, así que superarlos solo ocurre si se rompe un clamp
+// (bug) o el resultado se manipula. Un score anómalo bloquea el mint.
+const SCORE_ANOMALY_THRESHOLD = MAX_SCORE;
+const RETENTION_ANOMALY_THRESHOLD = 1;
 
 export function isScoreAnomalous(result) {
   return result.score > SCORE_ANOMALY_THRESHOLD || (result.metrics?.retention ?? 0) > RETENTION_ANOMALY_THRESHOLD;
