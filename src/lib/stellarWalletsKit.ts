@@ -26,11 +26,11 @@ import {
   WalletConnectModule,
   WalletConnectTargetChain,
 } from "@creit.tech/stellar-wallets-kit/modules/wallet-connect";
-import { Networks as SdkNetworks } from "@stellar/stellar-sdk";
+import { IS_TESTNET, NETWORK_PASSPHRASE } from "@/stellar/network";
 import * as sessionStore from "@/lib/sessionStore";
 
 /** Passphrase de la red activa. Centralizado para conexión + firma. */
-export const NETWORK_PASSPHRASE = SdkNetworks.TESTNET;
+export { NETWORK_PASSPHRASE };
 
 export { FREIGHTER_ID, ALBEDO_ID, LOBSTR_ID };
 
@@ -53,7 +53,7 @@ function walletConnectModule(): WalletConnectModule[] {
         url: window.location.origin,
         icons: [`${window.location.origin}/favicon-192x192.png`],
       },
-      allowedChains: [WalletConnectTargetChain.TESTNET],
+      allowedChains: [IS_TESTNET ? WalletConnectTargetChain.TESTNET : WalletConnectTargetChain.PUBLIC],
     }),
   ];
 }
@@ -64,7 +64,7 @@ let initialized = false;
 export function getKit(): typeof StellarWalletsKit {
   if (!initialized) {
     StellarWalletsKit.init({
-      network: Networks.TESTNET,
+      network: IS_TESTNET ? Networks.TESTNET : Networks.PUBLIC,
       // Restaura la última wallet usada; por defecto Freighter.
       selectedWalletId: sessionStore.getItem(PROVIDER_KEY) ?? FREIGHTER_ID,
       modules: [

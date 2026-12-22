@@ -8,10 +8,12 @@
 // del servidor y la vigencia hacen válido el desafío, y Supabase solo recuerda los ya usados.
 
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { Keypair, Networks, WebAuth } from "@stellar/stellar-sdk";
+import { Keypair, WebAuth } from "@stellar/stellar-sdk";
 import { consumeAuthChallenge } from "./_supabase.mjs";
 
-export const NETWORK_PASSPHRASE = Networks.TESTNET;
+import { NETWORK_PASSPHRASE } from "./_network.mjs";
+
+export { NETWORK_PASSPHRASE };
 const CHALLENGE_TTL_SECONDS = 300;
 // `readChallengeTx` acepta 5 min de margen sobre la vigencia; el desafío usado se recuerda
 // hasta que ese margen también termine.

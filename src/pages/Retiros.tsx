@@ -11,12 +11,13 @@ import confetti from "canvas-confetti";
 import AppShell from "@/components/AppShell";
 import { useMobileWallet } from "@/hooks/useMobileWallet";
 
-import { TransactionBuilder, Networks, Operation, BASE_FEE, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
+import { TransactionBuilder, Operation, BASE_FEE, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import { CONTRACT_ID, RPC_URL } from "@/stellar/contracts";
 import { useRefreshChainData, useYield } from "@/lib/chainData";
 import { buildUsdcPaymentXdr, submitClassicXdr } from "@/stellar/trustline";
 import { ensureApiSession } from "@/lib/apiSession";
 import { Skeleton } from "@/components/ui/skeleton";
+import { NETWORK_PASSPHRASE } from "@/stellar/network";
 
 const PAYOUT_FINAL_STATUSES = ["completed", "failed", "refunded"];
 
@@ -112,7 +113,7 @@ const Retiros = () => {
 
       const account = await server.getAccount(sourceAddress);
 
-      let transaction = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: Networks.TESTNET })
+      let transaction = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
         .addOperation(Operation.invokeContractFunction({ contract: CONTRACT_ID, function: functionName, args }))
         .setTimeout(30).build();
 
@@ -124,7 +125,7 @@ const Retiros = () => {
         return { ok: false, error: signResult.cancelled ? "Firma cancelada. Puedes intentarlo de nuevo." : signResult.error };
       }
 
-      const txToSubmit = TransactionBuilder.fromXDR(signResult.signedXdr, Networks.TESTNET);
+      const txToSubmit = TransactionBuilder.fromXDR(signResult.signedXdr, NETWORK_PASSPHRASE);
       const submitRes = await server.sendTransaction(txToSubmit);
       const currentStatus = (submitRes.status ?? "").toUpperCase();
       if (currentStatus !== "PENDING" && currentStatus !== "SUCCESS") {

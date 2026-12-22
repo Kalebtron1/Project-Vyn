@@ -1,11 +1,11 @@
 import { CONTRACT_ID, LENDING_CONTRACT_ID } from "./contracts";
+import { HORIZON_URL } from "./network";
 
 // Registro de actividad del usuario, derivado on-chain SOLO de los contratos
 // actuales (staking_pool en USDC y vinculo_lending en XLM). Cualquier movimiento
 // hacia/desde otro contrato (p.ej. despliegues viejos) se ignora, así el historial
 // deja de mostrar transacciones del contrato anterior.
 
-const HORIZON_URL = "https://horizon-testnet.stellar.org";
 
 // deposit / savings_withdraw → USDC (ahorro) · loan / repay → XLM (crédito) · mint → nivel
 export type ActivityKind = "deposit" | "savings_withdraw" | "loan" | "repay" | "mint";

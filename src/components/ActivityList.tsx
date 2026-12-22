@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { useFormatters } from "@/lib/format";
 import { type ActivityKind } from "@/stellar/activity";
 import { useActivity } from "@/lib/chainData";
+import { explorerTxUrl } from "@/stellar/network";
 
 // Estética por tipo de acción. Depósito/retiro de ahorro = USDC; préstamo/pago = XLM;
 // mint = nivel (sin moneda).
@@ -94,7 +95,7 @@ const ActivityList = () => {
                 </span>
               )}
               <a
-                href={`https://stellar.expert/explorer/testnet/tx/${d.txHash}`}
+                href={explorerTxUrl(d.txHash)}
                 target="_blank"
                 rel="noreferrer"
                 className="block text-[9px] font-medium text-muted-foreground mt-0.5 hover:text-foreground transition-colors flex items-center justify-end gap-0.5"

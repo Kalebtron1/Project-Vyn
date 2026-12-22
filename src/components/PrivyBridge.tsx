@@ -31,6 +31,7 @@ import {
   signingWalletFor,
   stellarWalletsOf,
 } from "@/lib/privyWallets";
+import { FRIENDBOT_URL, HORIZON_URL } from "@/stellar/network";
 
 // El Stellar SDK (y el kit, de donde sale NETWORK_PASSPHRASE) se cargan al firmar,
 // no al montar: este componente vive en la raíz y si no entrarían al bundle inicial.
@@ -58,17 +59,15 @@ function bytesToBase64(bytes: Uint8Array): string {
 }
 
 
-const HORIZON_TESTNET = "https://horizon-testnet.stellar.org";
-const FRIENDBOT = "https://friendbot.stellar.org";
 
 // La wallet de Privy nace vacía y SIN crear on-chain (0 XLM). Para que el usuario de
 // correo pueda operar (reservas, fees, trustlines), la creamos con Friendbot en testnet.
 // Idempotente: si ya existe, no hace nada. En mainnet esto lo haría la tesorería.
 async function ensureFundedTestnet(address: string): Promise<void> {
   try {
-    const res = await fetch(`${HORIZON_TESTNET}/accounts/${address}`);
-    if (res.status === 404) {
-      await fetch(`${FRIENDBOT}/?addr=${encodeURIComponent(address)}`);
+    const res = await fetch(`${HORIZON_URL}/accounts/${address}`);
+    if (res.status === 404 && FRIENDBOT_URL) {
+      await fetch(`${FRIENDBOT_URL}/?addr=${encodeURIComponent(address)}`);
     }
   } catch {
     /* la red puede fallar; se reintenta en el próximo login */

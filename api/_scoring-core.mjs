@@ -13,14 +13,14 @@
 import {
   rpc,
   TransactionBuilder,
-  Networks,
   Operation,
   BASE_FEE,
   nativeToScVal,
   scValToNative,
 } from "@stellar/stellar-sdk";
 
-const DEFAULT_RPC_URL = "https://soroban-testnet.stellar.org";
+import { NETWORK_PASSPHRASE, SOROBAN_RPC_URL as DEFAULT_RPC_URL } from "./_network.mjs";
+
 export const MIN_TX_REQUIRED = 3;
 
 /**
@@ -144,7 +144,7 @@ export async function getOnChainAggregates(userAddress, { contractId, rpcUrl = D
   const readContract = async (fnName) => {
     const tx = new TransactionBuilder(account, {
       fee: BASE_FEE,
-      networkPassphrase: Networks.TESTNET,
+      networkPassphrase: NETWORK_PASSPHRASE,
     })
       .addOperation(
         Operation.invokeContractFunction({

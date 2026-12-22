@@ -17,4 +17,5 @@ export const LENDING_CONTRACT_ID = import.meta.env.VITE_LENDING_CONTRACT_ID;
 // El gating de UI es cosmético; la autorización real la impone el contrato
 // (`withdraw_interest` exige `treasury.require_auth()`).
 export const TREASURY_ADDRESS = import.meta.env.VITE_TREASURY_ADDRESS;
-export const RPC_URL = "https://soroban-testnet.stellar.org";
+// La red (RPC, Horizon, passphrase) vive en ./network.
+export { RPC_URL } from "./network";

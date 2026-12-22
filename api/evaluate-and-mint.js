@@ -2,13 +2,13 @@ import {
   Keypair,
   rpc,
   TransactionBuilder,
-  Networks,
   Operation,
   BASE_FEE,
   nativeToScVal,
   scValToNative,
 } from "@stellar/stellar-sdk";
 import { applyCors } from "./_cors.mjs";
+import { NETWORK_PASSPHRASE, SOROBAN_RPC_URL } from "./_network.mjs";
 import { createLogger } from "./_logger.mjs";
 import { computeFinancialReputation, getOnChainAggregates, isScoreAnomalous } from "./_scoring-core.mjs";
 import { requireSessionFor } from "./_session.mjs";
@@ -18,8 +18,7 @@ import { validateBody, evaluateAndMintBodySchema, reportValidationError } from "
 // el default de 10 s del plan hobby lo cortaba (504 → front colgado). 60 s es el máx en hobby.
 export const config = { maxDuration: 60 };
 
-const RPC_URL = "https://soroban-testnet.stellar.org";
-const server = new rpc.Server(RPC_URL);
+const server = new rpc.Server(SOROBAN_RPC_URL);
 // staking_pool respaldado por DeFindex. Se configura vía STAKING_CONTRACT_ID
 // (sin fallback hardcodeado; debe definirse en el entorno tras cada redeploy).
 const STAKING_CONTRACT_ID = process.env.STAKING_CONTRACT_ID;
@@ -48,7 +47,7 @@ async function mintNftOnChain(log, userAddress, tier) {
     
     let transaction = new TransactionBuilder(account, { 
         fee: BASE_FEE, 
-        networkPassphrase: Networks.TESTNET 
+        networkPassphrase: NETWORK_PASSPHRASE 
     })
       .addOperation(
         Operation.invokeContractFunction({

@@ -11,12 +11,12 @@ import confetti from "canvas-confetti";
 import { 
   rpc, 
   Contract, 
-  Networks, 
   Address, 
   nativeToScVal, 
   TransactionBuilder 
 } from "@stellar/stellar-sdk";
 import { walletAdapter } from "@/wallet";
+import { NETWORK_PASSPHRASE, RPC_URL } from "@/stellar/network";
 
 const getLendingContractId = () => {
   const contractId = import.meta.env.VITE_LENDING_CONTRACT_ID?.trim();
@@ -146,8 +146,8 @@ const CreditSection = () => {
         throw new Error(t("credit.errors.wrong_account", { wallet: shortWallet }));
       }
 
-      const server = new rpc.Server("https://soroban-testnet.stellar.org");
-      const networkPassphrase = Networks.TESTNET;
+      const server = new rpc.Server(RPC_URL);
+      const networkPassphrase = NETWORK_PASSPHRASE;
       const lendingContractId = getLendingContractId();
 
       const amountInStroops = BigInt(creditData.limit) * BigInt(10_000_000);
@@ -201,8 +201,8 @@ const CreditSection = () => {
         throw new Error(t("credit.errors.wrong_account", { wallet: shortWallet }));
       }
 
-      const server = new rpc.Server("https://soroban-testnet.stellar.org");
-      const networkPassphrase = Networks.TESTNET;
+      const server = new rpc.Server(RPC_URL);
+      const networkPassphrase = NETWORK_PASSPHRASE;
       const lendingContractId = getLendingContractId();
 
       // Usamos el totalToPay para cubrir el principal + 5%

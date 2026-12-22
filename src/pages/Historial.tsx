@@ -9,6 +9,7 @@ import AppShell from "@/components/AppShell";
 import { useFormatters } from "@/lib/format";
 import { type ActivityItem, type ActivityKind } from "@/stellar/activity";
 import { useActivity, useCredit } from "@/lib/chainData";
+import { explorerTxUrl } from "@/stellar/network";
 
 // Misma estética por tipo que ActivityList: ahorro USDC, crédito XLM, mint = nivel.
 const KIND_META: Record<
@@ -206,7 +207,7 @@ const Historial = () => {
                               </span>
                             )}
                             <a
-                              href={`https://stellar.expert/explorer/testnet/tx/${tx.txHash}`}
+                              href={explorerTxUrl(tx.txHash)}
                               target="_blank"
                               rel="noreferrer"
                               className="inline-flex items-center justify-end gap-1 text-[9px] font-bold uppercase tracking-wider text-muted-foreground mt-1 hover:text-foreground transition-colors"

@@ -2,9 +2,11 @@
 // Lo usan el faucet (api/_faucet-core.mjs) y la liquidación del on-ramp (settlePayin).
 // Pago CLÁSICO vía Horizon, firmado con SECRET_KEY_ADMIN.
 
-import { Horizon, TransactionBuilder, Operation, Asset, Keypair, BASE_FEE, Networks } from "@stellar/stellar-sdk";
+import { Horizon, TransactionBuilder, Operation, Asset, Keypair, BASE_FEE } from "@stellar/stellar-sdk";
 
-export const HORIZON_URL = "https://horizon-testnet.stellar.org";
+import { HORIZON_URL, NETWORK_PASSPHRASE } from "./_network.mjs";
+
+export { HORIZON_URL };
 
 // USDC del vault (testnet). Issuer del proyecto (el que tienen las wallets de prueba).
 export const USDC = new Asset("USDC", "GATALTGTWIOT6BUDBCZM3Q4OQ4BO2COLOAZ7IYSKPLC2PMSOPPGF5V56");
@@ -42,7 +44,7 @@ export async function sendUsdcFromAdmin({ to, amount }) {
   try {
     const kp = Keypair.fromSecret(secret);
     const source = await server.loadAccount(kp.publicKey());
-    tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: Networks.TESTNET })
+    tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
       .addOperation(Operation.payment({ destination: to, asset: USDC, amount: String(amount) }))
       .setTimeout(120)
       .build();
