@@ -1,4 +1,4 @@
-import { Account, rpc, TransactionBuilder, Networks, Operation, BASE_FEE, nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
+import { Account, rpc, TransactionBuilder, Operation, BASE_FEE, nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import { applyCors } from "./_cors.mjs";
 import { createLogger } from "./_logger.mjs";
 import { validateBody, getAvailableCreditBodySchema, reportValidationError } from "./validation.mjs";
@@ -11,12 +11,12 @@ const CREDIT_LIMITS = {
   4: { name: "Platino", amount: 5000 }
 };
 
-const RPC_URL = "https://soroban-testnet.stellar.org";
+import { NETWORK_PASSPHRASE, SOROBAN_RPC_URL } from "./_network.mjs";
 
 // Lee el tier del SBT simulando `get_tier`. Una simulación no se firma ni se envía, así que
 // no necesita la llave admin: basta con la cuenta del propio usuario como origen.
 async function readTier(userAddress) {
-  const server = new rpc.Server(RPC_URL);
+  const server = new rpc.Server(SOROBAN_RPC_URL);
   const contractId = process.env.NFT_CONTRACT_ID;
   if (!contractId) throw new Error("Falta la variable de entorno NFT_CONTRACT_ID");
 
@@ -28,7 +28,7 @@ async function readTier(userAddress) {
     source = new Account(userAddress, "0");
   }
 
-  const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: Networks.TESTNET })
+  const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
     .addOperation(
       Operation.invokeContractFunction({
         contract: contractId,

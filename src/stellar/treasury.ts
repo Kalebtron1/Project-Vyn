@@ -1,5 +1,6 @@
-import { TransactionBuilder, Networks, Operation, BASE_FEE, scValToNative, rpc } from "@stellar/stellar-sdk";
+import { TransactionBuilder, Operation, BASE_FEE, scValToNative, rpc } from "@stellar/stellar-sdk";
 import { LENDING_CONTRACT_ID, RPC_URL } from "./contracts";
+import { NETWORK_PASSPHRASE } from "./network";
 
 // Lee un getter i128 del contrato de préstamos (vinculo_lending) vía simulación y
 // lo devuelve en unidades del token (XLM, 7 decimales). `sourceAddress` solo se
@@ -17,7 +18,7 @@ async function readLendingI128(fnName: string, sourceAddress: string): Promise<n
 
     const transaction = new TransactionBuilder(account, {
       fee: BASE_FEE,
-      networkPassphrase: Networks.TESTNET,
+      networkPassphrase: NETWORK_PASSPHRASE,
     })
       .addOperation(
         Operation.invokeContractFunction({

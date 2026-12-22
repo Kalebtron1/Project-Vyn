@@ -6,6 +6,7 @@ import AppShell from "@/components/AppShell";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useWallet } from "@/hooks/useWallet";
 import { searchHelp, type HelpCategory } from "@/lib/helpSearch";
+import { explorerAccountUrl, explorerUrl } from "@/stellar/network";
 
 // Canal provisional: Vyn aún no tiene correo propio.
 const SUPPORT_URL = "https://github.com/Kalebtron1/Project-Vyn/issues/new";
@@ -125,7 +126,7 @@ const Ayuda = () => {
           </h2>
           <div className="card-elevated divide-y divide-border">
             <a
-              href={wallet ? `https://stellar.expert/explorer/testnet/account/${wallet}` : "https://stellar.expert/explorer/testnet/"}
+              href={wallet ? explorerAccountUrl(wallet) : explorerUrl()}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-3 px-5 py-4 hover:bg-secondary/50 transition-colors"

@@ -14,12 +14,13 @@
 //   El XDR trae timebounds atados a la expiración del quote, así que authorize→firma→
 //   submit DEBE correr de corrido (este módulo lo hace en un solo paso).
 
-import { TransactionBuilder, Keypair, Networks } from "@stellar/stellar-sdk";
+import { TransactionBuilder, Keypair } from "@stellar/stellar-sdk";
+import { IS_TESTNET, NETWORK_PASSPHRASE } from "./_network.mjs";
 
 const BASE_URL = process.env.BLINDPAY_BASE_URL || "https://api.blindpay.com/v1";
 
 // Defaults de testnet/sandbox. En mainnet: network "stellar", token "USDC".
-export const OFFRAMP_NETWORK = process.env.BLINDPAY_NETWORK || "stellar_testnet";
+export const OFFRAMP_NETWORK = process.env.BLINDPAY_NETWORK || (IS_TESTNET ? "stellar_testnet" : "stellar");
 export const OFFRAMP_TOKEN = process.env.BLINDPAY_TOKEN || "USDB";
 
 function getConfig() {
@@ -99,7 +100,7 @@ export async function executeStellarPayout({ quoteId }) {
   const unsignedXdr = auth?.transaction_hash;
   if (!unsignedXdr) throw new Error("authorize no devolvió XDR para firmar");
 
-  const tx = TransactionBuilder.fromXDR(unsignedXdr, Networks.TESTNET);
+  const tx = TransactionBuilder.fromXDR(unsignedXdr, NETWORK_PASSPHRASE);
   tx.sign(kp);
 
   return bpFetch(`/instances/${instanceId}/payouts/stellar`, {

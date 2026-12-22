@@ -27,11 +27,12 @@ import {
   upsertRampCustomer,
 } from "./_supabase.mjs";
 import { sendUsdcFromAdmin } from "./_usdc.mjs";
+import { IS_TESTNET } from "./_network.mjs";
 
 const BASE_URL = process.env.BLINDPAY_BASE_URL || "https://api.blindpay.com/v1";
 
 // Defaults de testnet/sandbox. En mainnet: network "stellar", token "USDC".
-export const ONRAMP_NETWORK = process.env.BLINDPAY_ONRAMP_NETWORK || "stellar_testnet";
+export const ONRAMP_NETWORK = process.env.BLINDPAY_ONRAMP_NETWORK || (IS_TESTNET ? "stellar_testnet" : "stellar");
 export const ONRAMP_TOKEN = process.env.BLINDPAY_TOKEN || "USDB";
 export const ONRAMP_PAYMENT_METHOD = "spei";
 

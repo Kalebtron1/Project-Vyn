@@ -39,6 +39,8 @@ The project uses the following variables:
 - `VITE_STAKING_CONTRACT_ID` — staking_pool (DeFindex-backed) contract ID, read by the frontend (`src/stellar/contracts.ts`).
 - `STAKING_CONTRACT_ID` — same staking_pool contract ID, read by the serverless API functions (`api/evaluate-and-mint.js`). These two must hold the **same** contract ID; there is no hardcoded fallback, so the API returns a clear error if it is missing.
 - `VITE_TREASURY_ADDRESS` — treasury wallet (`G…` address). The only wallet that can see and operate the treasury panel (loan-interest profit). UI gating is cosmetic; the real authorization is enforced on-chain by `vinculo_lending.withdraw_interest`.
+- `STELLAR_NETWORK` / `VITE_STELLAR_NETWORK` — `testnet` (default) or `mainnet` (alias `public`). The API reads the first, the frontend the second; set both to the same value. Any other value fails at startup.
+- `SOROBAN_RPC_URL` / `VITE_SOROBAN_RPC_URL`, `HORIZON_URL` / `VITE_HORIZON_URL`, `FRIENDBOT_URL` / `VITE_FRIENDBOT_URL` — optional overrides. Testnet has defaults; mainnet has no default Soroban RPC, so it is required there. All network values live in `api/_network.mjs` and `src/stellar/network.ts`.
 - `PORT`
 
 `VERCEL_OIDC_TOKEN` is created by Vercel for deployment workflows and is not required for normal local development.

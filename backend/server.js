@@ -12,7 +12,6 @@ const {
   Keypair,
   rpc,
   TransactionBuilder,
-  Networks,
   Operation,
   BASE_FEE,
   nativeToScVal,
@@ -70,8 +69,12 @@ app.get('/api/readiness', (req, res) => {
   });
 });
 
-const RPC_URL = "https://soroban-testnet.stellar.org";
-const server = new rpc.Server(RPC_URL);
+// La red (RPC y passphrase) sale de api/_network.mjs (ESM): se carga con import() dinámico.
+let networkPromise;
+function loadNetwork() {
+  if (!networkPromise) networkPromise = import("../api/_network.mjs");
+  return networkPromise;
+}
 
 // ─────────────────────────────────────────────
 // CONFIGURACIÓN DE CRÉDITO
@@ -104,11 +107,13 @@ app.post("/api/get-available-credit", async (req, res) => {
     console.log(`[DEBUG] 🔍 Consultando Tier para: ${userAddress}`);
 
     const adminKeypair = Keypair.fromSecret(process.env.SECRET_KEY_ADMIN);
+    const { NETWORK_PASSPHRASE, SOROBAN_RPC_URL } = await loadNetwork();
+    const server = new rpc.Server(SOROBAN_RPC_URL);
     const sourceAccount = await server.getAccount(adminKeypair.publicKey());
 
     const tx = new TransactionBuilder(sourceAccount, { 
       fee: BASE_FEE, 
-      networkPassphrase: Networks.TESTNET 
+      networkPassphrase: NETWORK_PASSPHRASE 
     })
     .addOperation(
       Operation.invokeContractFunction({

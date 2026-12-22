@@ -8,9 +8,10 @@ import BottomNav from "@/components/BottomNav";
 import logoVin from "@/assets/logo-vin.png";
 import { useMobileWallet } from "@/hooks/useMobileWallet";
 
-import { TransactionBuilder, Networks, Operation, BASE_FEE, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
+import { TransactionBuilder, Operation, BASE_FEE, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import { LENDING_CONTRACT_ID, TREASURY_ADDRESS, RPC_URL } from "@/stellar/contracts";
 import { useRefreshChainData, useTreasury } from "@/lib/chainData";
+import { NETWORK_PASSPHRASE } from "@/stellar/network";
 
 // Acciones que la tesorería puede ejecutar contra vinculo_lending desde este panel:
 //  - interest: withdraw_interest → retira la ganancia (interés acumulado).
@@ -80,7 +81,7 @@ const Tesoreria = () => {
 
       const account = await server.getAccount(sourceAddress);
 
-      let transaction = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: Networks.TESTNET })
+      let transaction = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
         .addOperation(Operation.invokeContractFunction({ contract: LENDING_CONTRACT_ID, function: fnName, args }))
         .setTimeout(30).build();
 
@@ -91,7 +92,7 @@ const Tesoreria = () => {
         throw new Error(signResult.cancelled ? "Firma cancelada. Puedes intentarlo de nuevo." : signResult.error);
       }
 
-      const txToSubmit = TransactionBuilder.fromXDR(signResult.signedXdr, Networks.TESTNET);
+      const txToSubmit = TransactionBuilder.fromXDR(signResult.signedXdr, NETWORK_PASSPHRASE);
       const submitRes = await server.sendTransaction(txToSubmit);
       const currentStatus = (submitRes.status ?? "").toUpperCase();
       if (currentStatus !== "PENDING" && currentStatus !== "SUCCESS") {

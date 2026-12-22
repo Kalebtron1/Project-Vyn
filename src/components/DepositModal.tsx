@@ -8,7 +8,6 @@ import { useWallet } from "@/hooks/useWallet";
 import confetti from "canvas-confetti";
 import {
   TransactionBuilder,
-  Networks,
   Operation,
   BASE_FEE,
   nativeToScVal,
@@ -17,6 +16,7 @@ import {
 import { CONTRACT_ID, RPC_URL } from "@/stellar/contracts";
 import { getUsdcBalance } from "@/stellar/trustline";
 import { useRefreshChainData, waitForConfirmation } from "@/lib/chainData";
+import { NETWORK_PASSPHRASE, explorerTxUrl } from "@/stellar/network";
 
 interface Props {
   open: boolean;
@@ -109,7 +109,7 @@ const DepositModal = ({ open, onClose }: Props) => {
 
       let transaction = new TransactionBuilder(account, {
         fee: BASE_FEE,
-        networkPassphrase: Networks.TESTNET,
+        networkPassphrase: NETWORK_PASSPHRASE,
       })
         .addOperation(
           Operation.invokeContractFunction({
@@ -134,7 +134,7 @@ const DepositModal = ({ open, onClose }: Props) => {
       }
 
       // 6. Submit
-      const txToSubmit = TransactionBuilder.fromXDR(signResult.signedXdr, Networks.TESTNET);
+      const txToSubmit = TransactionBuilder.fromXDR(signResult.signedXdr, NETWORK_PASSPHRASE);
       const submitRes = await server.sendTransaction(txToSubmit) as rpc.Api.SendTransactionResponse & { errorResultXdr?: string };
       const status = (submitRes.status ?? "").toUpperCase();
 
@@ -292,7 +292,7 @@ const DepositModal = ({ open, onClose }: Props) => {
             </p>
             {txHash && (
               <a
-                href={`https://stellar.expert/explorer/testnet/tx/${txHash}`}
+                href={explorerTxUrl(txHash)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center gap-1.5 text-xs text-primary font-semibold hover:underline mb-6"

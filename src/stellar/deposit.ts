@@ -4,8 +4,9 @@
  * por el flujo manual (DepositModal) y por la liquidación del on-ramp (Depositar / Fase 6).
  */
 
-import { TransactionBuilder, Networks, Operation, BASE_FEE, nativeToScVal, rpc } from "@stellar/stellar-sdk";
+import { TransactionBuilder, Operation, BASE_FEE, nativeToScVal, rpc } from "@stellar/stellar-sdk";
 import { CONTRACT_ID, RPC_URL } from "@/stellar/contracts";
+import { NETWORK_PASSPHRASE } from "./network";
 
 type SignFn = (xdr: string) => Promise<{ ok: boolean; signedXdr?: string; error?: string; cancelled?: boolean }>;
 
@@ -16,7 +17,7 @@ export async function depositToVault(address: string, amount: number, sign: Sign
 
   let tx = new TransactionBuilder(account, {
     fee: BASE_FEE,
-    networkPassphrase: Networks.TESTNET,
+    networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
       Operation.invokeContractFunction({
@@ -35,7 +36,7 @@ export async function depositToVault(address: string, amount: number, sign: Sign
   const res = await sign(tx.toXDR());
   if (!res.ok || !res.signedXdr) throw new Error(res.error || "No se pudo firmar el depósito");
 
-  const submit = await server.sendTransaction(TransactionBuilder.fromXDR(res.signedXdr, Networks.TESTNET));
+  const submit = await server.sendTransaction(TransactionBuilder.fromXDR(res.signedXdr, NETWORK_PASSPHRASE));
   const status = (submit.status ?? "").toUpperCase();
   if (status !== "PENDING" && status !== "SUCCESS") {
     throw new Error("La red rechazó el depósito al vault");

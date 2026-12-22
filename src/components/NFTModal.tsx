@@ -1,6 +1,7 @@
 import { X, ExternalLink, Award, CheckCircle2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { tierLabel, tierNumberFromName } from "@/lib/tier";
+import { explorerTxUrl } from "@/stellar/network";
 
 interface NFTModalProps {
   open: boolean;
@@ -126,7 +127,7 @@ const NFTModal = ({ open, onClose, walletAddress, level, depositsCount, totalVol
           {/* Explorer Link Dinámico */}
           {txHash && (
             <a
-              href={`https://stellar.expert/explorer/testnet/tx/${txHash}`}
+              href={explorerTxUrl(txHash)}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-1.5 text-xs font-semibold text-primary hover:text-primary/80 hover:underline mb-4 transition-colors"

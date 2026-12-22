@@ -6,10 +6,9 @@
  * Sirve además como primera prueba real de la firma de Privy (tx clásica Stellar).
  */
 
-import { TransactionBuilder, Operation, Asset, BASE_FEE, Networks, Horizon } from "@stellar/stellar-sdk";
+import { TransactionBuilder, Operation, Asset, BASE_FEE, Horizon } from "@stellar/stellar-sdk";
+import { FRIENDBOT_URL, HORIZON_URL, NETWORK_PASSPHRASE } from "./network";
 
-const HORIZON_URL = "https://horizon-testnet.stellar.org";
-const FRIENDBOT_URL = "https://friendbot.stellar.org";
 
 /**
  * Asegura que la cuenta exista on-chain en testnet. Una wallet nueva (Albedo/Freighter)
@@ -21,6 +20,7 @@ export async function ensureTestnetAccount(address: string): Promise<void> {
   const res = await fetch(`${HORIZON_URL}/accounts/${address}`);
   if (res.ok) return;
   if (res.status !== 404) return; // otro error: deja que el flujo siga y falle claro
+  if (!FRIENDBOT_URL) return; // mainnet: no hay Friendbot, la cuenta debe fondearse aparte
   await fetch(`${FRIENDBOT_URL}/?addr=${encodeURIComponent(address)}`);
   // Espera a que la cuenta recién creada sea visible (puede tardar un par de ledgers).
   for (let i = 0; i < 6; i++) {
@@ -65,7 +65,7 @@ export async function buildUsdcTrustlineXdr(address: string): Promise<string> {
   const account = await server.loadAccount(address);
   const tx = new TransactionBuilder(account, {
     fee: BASE_FEE,
-    networkPassphrase: Networks.TESTNET,
+    networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(Operation.changeTrust({ asset: USDC_ASSET }))
     .setTimeout(120)
@@ -79,7 +79,7 @@ export async function buildUsdcPaymentXdr(from: string, to: string, amount: stri
   const account = await server.loadAccount(from);
   const tx = new TransactionBuilder(account, {
     fee: BASE_FEE,
-    networkPassphrase: Networks.TESTNET,
+    networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(Operation.payment({ destination: to, asset: USDC_ASSET, amount }))
     .setTimeout(120)
@@ -90,7 +90,7 @@ export async function buildUsdcPaymentXdr(from: string, to: string, amount: stri
 /** Envía un XDR ya firmado a Horizon (tx clásica). Devuelve el hash. */
 export async function submitClassicXdr(signedXdr: string): Promise<string> {
   const server = new Horizon.Server(HORIZON_URL);
-  const tx = TransactionBuilder.fromXDR(signedXdr, Networks.TESTNET);
+  const tx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
   try {
     const res = await server.submitTransaction(tx as Parameters<typeof server.submitTransaction>[0]);
     return res.hash;

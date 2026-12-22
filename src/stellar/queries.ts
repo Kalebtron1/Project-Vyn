@@ -1,5 +1,6 @@
-import { Account, TransactionBuilder, Networks, Operation, BASE_FEE, nativeToScVal, scValToNative, rpc } from "@stellar/stellar-sdk";
+import { Account, TransactionBuilder, Operation, BASE_FEE, nativeToScVal, scValToNative, rpc } from "@stellar/stellar-sdk";
 import { CONTRACT_ID, RPC_URL } from "./contracts";
+import { NETWORK_PASSPHRASE } from "./network";
 
 // Simula un getter `fn(user) -> i128` del staking_pool y lo devuelve en unidades del
 // token (USDC, 7 decimales como XLM). Un fallo de la simulación (p. ej. sin posición)
@@ -12,7 +13,7 @@ async function readUserGetter(
 ): Promise<number> {
   const transaction = new TransactionBuilder(account, {
     fee: BASE_FEE,
-    networkPassphrase: Networks.TESTNET,
+    networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
       Operation.invokeContractFunction({
