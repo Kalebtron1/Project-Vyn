@@ -209,7 +209,11 @@ const es = {
     expires_in: "Vence en: {{time}}",
     limit_label: "Límite de crédito disponible según tu NFT",
     withdraw_button: "Retirar a mi wallet",
-    pay_button: "Pagar {{amount}} XLM",
+    pay_button: "Pagar {{amount}} {{currency}}",
+    load_error_title: "No pudimos cargar tu crédito",
+    load_error_description:
+      "Es un problema de conexión, no un límite de cero. Intenta de nuevo en unos segundos.",
+    retry: "Intentar de nuevo",
     authorizing: "Autorizando...",
     processing: "Procesando...",
     frozen_title: "¡Cuenta congelada!",
@@ -218,7 +222,7 @@ const es = {
     footer_network:
       "El retiro genera una transacción en la red de Stellar.",
     footer_interest:
-      "Total a pagar al vencer (1 mes): {{amount}} XLM (incluye 5% interés)",
+      "Total a pagar al vencer (1 mes): {{amount}} {{currency}} (incluye 5% interés)",
     tiers: {
       "0": "Bronce",
       "1": "Plata",

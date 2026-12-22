@@ -85,7 +85,7 @@ User signatures go through [Stellar Wallets Kit](stellar-wallets-kit.md) or
 | User account not funded | `getAccount` throws. `readSavingsSnapshot`, scoring and `get-user-data` treat it as an empty position (all 0). Writes fail. |
 | Simulation error (no position, contract panic) | Read helpers return `0` for that value. |
 | RPC unreachable at `getAccount` | Indistinguishable from an unfunded account: every read helper catches the error and returns zeros, and `/api/calculate-score` answers `200` with score 0. The cache then holds zeros until the next refresh. |
-| RPC fails during a simulation | `readSavingsSnapshot` throws, so React Query retries once and keeps the last good data. The legacy `fetch*` helpers return `0`. `/api/calculate-score` returns `500`. `/api/get-available-credit` always returns `200` with tier 0, which hides the outage (issue #96). |
+| RPC fails during a simulation | `readSavingsSnapshot` throws, so React Query retries once and keeps the last good data. The legacy `fetch*` helpers return `0`. `/api/calculate-score` returns `500`. `/api/get-available-credit` returns `502`, and the credit section shows a retryable error instead of zero credit (issue #96). |
 | `sendTransaction` status `ERROR` | Treated as rejected. The mint endpoint returns the decoded `errorResult`. |
 | Transaction never confirms | `waitForConfirmation` and the mint endpoint stop after 30 s and 45 s. The loops in `Retiros.tsx` and `Tesoreria.tsx` poll every 2 s **without a deadline**. |
 | Wrong or missing contract ID | Frontend logs `Falta VITE_STAKING_CONTRACT_ID` and reads return 0. API returns `500` with the missing variable's name. |

@@ -66,6 +66,9 @@ const CreditSection = () => {
   const [timeLeft, setTimeLeft] = useState(60);
   const [isDefaulted, setIsDefaulted] = useState(false);
   
+  // The pool lends USDC; the API reports the currency, this is only the fallback.
+  const currency = credit.data?.currency || "USDC";
+
   const creditData = useMemo(() => {
     const data = credit.data;
     if (!data?.success) return { limit: 0, tierName: "Bronce", tier: 0, isUnlocked: false };
@@ -250,6 +253,24 @@ const CreditSection = () => {
     );
   }
 
+  // A failed read is not "no credit": show a retryable error instead of the locked state.
+  if (credit.isError) {
+    return (
+      <div role="alert" className="card-elevated p-6 min-h-[220px] flex flex-col items-center justify-center text-center">
+        <AlertCircle className="w-6 h-6 text-destructive mb-2" />
+        <p className="text-sm font-bold text-foreground mb-1 break-words">{t("credit.load_error_title")}</p>
+        <p className="text-sm text-muted-foreground max-w-[260px] break-words mb-4">{t("credit.load_error_description")}</p>
+        <button
+          onClick={() => credit.refetch()}
+          disabled={credit.isFetching}
+          className="px-4 py-2 text-sm font-bold rounded-xl border-2 border-primary text-primary hover:bg-primary/10 transition-all disabled:opacity-50"
+        >
+          {credit.isFetching ? t("credit.syncing") : t("credit.retry")}
+        </button>
+      </div>
+    );
+  }
+
   if (!creditData.isUnlocked) {
     return (
       <div className="card-elevated p-6 relative overflow-hidden min-h-[220px] flex flex-col justify-center">
@@ -301,7 +322,7 @@ const CreditSection = () => {
                 </div>
                 <p className="text-lg font-bold text-red-500">{t("credit.frozen_title")}</p>
                 <p className="text-xs text-red-400 mt-2">
-                  {t("credit.frozen_description")} <strong>{formatAmount(totalToPay, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} XLM</strong>.
+                  {t("credit.frozen_description")} <strong>{formatAmount(totalToPay, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currency}</strong>.
                 </p>
               </div>
               <button
@@ -322,7 +343,7 @@ const CreditSection = () => {
                   <span className="text-4xl font-extrabold text-amber-500 tabular-nums">
                     {formatAmount(totalToPay, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
-                  <span className="text-lg font-bold text-amber-500/70">XLM</span>
+                  <span className="text-lg font-bold text-amber-500/70">{currency}</span>
                 </div>
                 
                 {/* ⏱️ UI DEL TEMPORIZADOR */}
@@ -353,7 +374,7 @@ const CreditSection = () => {
                   </>
                 ) : (
                   <>
-                    <ArrowUpFromLine className="w-4 h-4 shrink-0" /> <span className="min-w-0 break-words">{t("credit.pay_button", { amount: formatAmount(totalToPay, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}</span>
+                    <ArrowUpFromLine className="w-4 h-4 shrink-0" /> <span className="min-w-0 break-words">{t("credit.pay_button", { amount: formatAmount(totalToPay, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), currency })}</span>
                   </>
                 )}
               </button>
@@ -366,7 +387,7 @@ const CreditSection = () => {
               <span className="text-4xl font-extrabold text-foreground tabular-nums tracking-tight">
                 {formatAmount(creditData.limit)}
               </span>
-              <span className="text-lg font-bold text-muted-foreground">XLM</span>
+              <span className="text-lg font-bold text-muted-foreground">{currency}</span>
             </div>
             <p className="text-sm text-muted-foreground mb-4">{t("credit.limit_label")}</p>
             
@@ -396,7 +417,7 @@ const CreditSection = () => {
             <div className="text-[10px] text-center text-muted-foreground mt-4 space-y-1 break-words px-1">
               <p>{t("credit.footer_network")}</p>
               <p className="font-semibold text-amber-500/80">
-                {t("credit.footer_interest", { amount: formatAmount(totalToPay, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}
+                {t("credit.footer_interest", { amount: formatAmount(totalToPay, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), currency })}
               </p>
             </div>
           </div>
