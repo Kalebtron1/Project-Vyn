@@ -77,11 +77,12 @@ preview can move the same test funds as production.
 
 | Variable | Required | Read by |
 |---|---|---|
-| `SECRET_KEY_ADMIN` | yes | `evaluate-and-mint` (mint), `get-available-credit` (simulation source), `_usdc.mjs` (faucet and on-ramp settlement) |
-| `STAKING_CONTRACT_ID` | yes | `_scoring-core.mjs` via `calculate-score`, `evaluate-and-mint`, `get-user-data` |
+| `SECRET_KEY_ADMIN` | yes | `evaluate-and-mint` (mint), `_usdc.mjs` (faucet and on-ramp settlement) |
+| `ALLOWED_ORIGINS` | no | `_cors.mjs`: extra origins allowed to call the API from a browser, comma-separated. The deployment's own Vercel domains are always allowed. |
+| `STAKING_CONTRACT_ID` | yes | `_scoring-core.mjs` via `calculate-score`, `evaluate-and-mint` |
 | `NFT_CONTRACT_ID` | yes | `evaluate-and-mint`, `get-available-credit` |
 | `SUPABASE_URL` | yes in production | `_supabase.mjs` |
-| `SUPABASE_SERVICE_ROLE_KEY` (or `SUPABASE_KEY`) | yes in production | `_supabase.mjs` |
+| `SUPABASE_SERVICE_ROLE_KEY` | yes in production | `_supabase.mjs` |
 | `BLINDPAY_API_KEY`, `BLINDPAY_INSTANCE_ID` | for SPEI | `_blindpay-core.mjs`, `_blindpay-onramp.mjs` |
 | `BLINDPAY_DEMO_RECEIVER_ID` | for the on-ramp | `_blindpay-onramp.mjs` |
 | `BLINDPAY_DEMO_BANK_ACCOUNT_ID` | for the off-ramp | `api/blindpay.js` |
@@ -90,6 +91,16 @@ preview can move the same test funds as production.
 | `BLINDPAY_NETWORK`, `BLINDPAY_ONRAMP_NETWORK`, `BLINDPAY_TOKEN` | no (defaults `stellar_testnet`, `USDB`) | BlindPay modules |
 | `BLINDPAY_PARTNER_FEE_ID` | no | BlindPay quotes |
 | `FAUCET_USDC_AMOUNT` | no (default `2`) | `_faucet-core.mjs` |
+| `AUTH_SIGNING_SECRET` | yes, or `/api/auth` and the SBT mint answer `503` | `_session.mjs` |
+| `AUTH_JWT_SECRET` | yes (32+ characters), same | `_session.mjs` |
+| `AUTH_HOME_DOMAIN` | no (default: `VERCEL_PROJECT_PRODUCTION_URL`, then `localhost`) | `_session.mjs` |
+| `FAUCET_IP_SALT` | yes, or the faucet answers `503` | `_faucet-core.mjs` |
+| `FAUCET_IP_DAILY_MAX` | no (default `5`) | `_faucet-core.mjs` |
+| `FAUCET_DAILY_BUDGET_USD_CENTS` | no (default `5000`) | `_faucet-core.mjs` |
+| `OFFRAMP_FUNDING_ADDRESS` | yes for the SPEI withdrawal, or it answers `503` | `_offramp.mjs` |
+| `ONRAMP_MAX_PAYIN_USD_CENTS` | no (default `10000`) | `_blindpay-onramp.mjs` |
+| `ONRAMP_WALLET_DAILY_USD_CENTS` | no (default `20000`) | `_blindpay-onramp.mjs` |
+| `ONRAMP_GLOBAL_DAILY_USD_CENTS` | no (default `100000`) | `_blindpay-onramp.mjs` |
 
 ### Frontend (compiled into the bundle, public)
 
@@ -111,10 +122,9 @@ preview can move the same test funds as production.
 | `MAX_REPLAY_EVENTS` | WebSocket hub, which is not deployed. |
 | `KEEPALIVE_BASE_URL` | Optional GitHub **repository variable** for the Supabase keep-alive workflow. |
 | `VERCEL_OIDC_TOKEN` | Injected by Vercel; don't set it. |
-| `PUBLIC_KEY_ADMIN`, `BLINDPAY_PAYOUT_PUBLIC`, `BLINDPAY_WEBHOOK_SECRET` | Listed in `.env.example` but **not read** by any code. |
 
 > ⚠️ `STAKING_CONTRACT_ID` and `VITE_STAKING_CONTRACT_ID` are mandatory and must hold the
-> same ID. If the server one is missing, `calculate-score`, `get-user-data` and
+> same ID. If the server one is missing, `calculate-score` and
 > `evaluate-and-mint` answer `500` and the SBT mint hangs in the frontend.
 
 ## Scheduled jobs

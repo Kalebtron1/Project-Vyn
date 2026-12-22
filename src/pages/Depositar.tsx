@@ -1,5 +1,5 @@
 /**
- * Depositar (on-ramp SPEI) — el usuario que entró con correo (Accesly) deposita MXN por
+ * Depositar (on-ramp SPEI) — el usuario que entró con correo (Privy) deposita MXN por
  * SPEI y, tras confirmarse, el USDC sube a su saldo. La UI habla en MXN (lo que paga) y
  * USDC (lo que recibe); el USDB es un artefacto invisible de testnet (igual que el off-ramp).
  *
@@ -11,9 +11,10 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  ArrowDownToLine, Loader2, Copy, CheckCircle2, Building2, Clock, Mail, AlertCircle, Send,
+  ArrowDownToLine, Loader2, Copy, CheckCircle2, Building2, Clock, Mail, AlertCircle,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import confetti from "canvas-confetti";
 import AppShell from "@/components/AppShell";
 import { useWalletSession } from "@/context/WalletSessionContext";
@@ -22,8 +23,37 @@ import { useRefreshChainData } from "@/lib/chainData";
 import { useMobileWallet } from "@/hooks/useMobileWallet";
 import { hasUsdcTrustline, buildUsdcTrustlineXdr, submitClassicXdr } from "@/stellar/trustline";
 import { depositToVault } from "@/stellar/deposit";
+import { formatAmount } from "@/lib/format";
+import { ensureApiSession } from "@/lib/apiSession";
 
 type Step = "input" | "generating" | "clabe" | "settling" | "success" | "error";
+
+// Motivos con los que la API rechaza un depósito. null si es otro error.
+function rejectionMessage(
+  data: { reason?: string; maxUsd?: number } | null,
+  t: TFunction,
+  language: string
+): string | null {
+  switch (data?.reason) {
+    case "payin_cap":
+      return t("deposit_spei.limit_payin_cap", { max: formatAmount(data.maxUsd ?? 0, language) });
+    case "wallet_cap":
+      return t("deposit_spei.limit_wallet_cap");
+    case "global_cap":
+      return t("deposit_spei.limit_global_cap");
+    case "in_review":
+      return t("deposit_spei.settle_in_review");
+    case "forbidden":
+    case "unknown_payin":
+    case "payin_mismatch":
+    case "address_mismatch":
+      return t("deposit_spei.settle_rejected");
+    case "no_session":
+      return t("deposit_spei.session_failed");
+    default:
+      return null;
+  }
+}
 
 interface Quote {
   receiverUsd: number;
@@ -33,7 +63,7 @@ interface Quote {
 }
 
 const Depositar = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { address, provider } = useWalletSession();
   const { email } = usePrivyBridge();
@@ -50,8 +80,9 @@ const Depositar = () => {
   const [payin, setPayin] = useState<null | { payinId: string; clabe: string; receiverUsd: number }>(null);
   const [copied, setCopied] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  // Modo demo: el usuario fuerza el "envío SPEI" sin esperar la confirmación de BlindPay.
-  const simulateRef = useRef(false);
+  // Si el efecto de liquidación se repite, reutiliza la misma llamada: una segunda vería la
+  // reserva de la primera y mostraría "en revisión" aunque el pago siga en curso.
+  const settleRef = useRef<{ payinId: string; call: Promise<Response> } | null>(null);
 
   const isPrivy = provider === PRIVY_PROVIDER;
 
@@ -86,7 +117,7 @@ const Depositar = () => {
           // El backend respondió con error (p. ej. 502 "BlindPay no configurado" si
           // faltan las env vars en prod). Lo mostramos en vez de tragarlo en silencio.
           setQuote(null);
-          setQuoteError((data && data.error) || t("deposit_spei.quote_error"));
+          setQuoteError(rejectionMessage(data, t, i18n.language) || (data && data.error) || t("deposit_spei.quote_error"));
         }
       } catch (e) {
         if (!cancelled) {
@@ -110,13 +141,18 @@ const Depositar = () => {
     setError("");
     setStep("generating");
     try {
+      // Generar la CLABE y liquidar exigen la sesión de esta wallet (una firma por hora).
+      const session = await ensureApiSession(address, sign);
+      if (session.ok === false) {
+        throw new Error(session.cancelled ? t("deposit_spei.session_cancelled") : t("deposit_spei.session_failed"));
+      }
       const r = await fetch("/api/onramp?action=payin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ walletAddress: address, amountMxn: val, email }),
       });
       const data = await r.json();
-      if (!r.ok) throw new Error(data.error || t("deposit_spei.generic_error"));
+      if (!r.ok) throw new Error(rejectionMessage(data, t, i18n.language) || data.error || t("deposit_spei.generic_error"));
       setPayin({ payinId: data.payinId, clabe: data.clabe, receiverUsd: data.receiverUsd ?? quote?.receiverUsd ?? 0 });
       setStep("clabe");
     } catch (e) {
@@ -132,6 +168,12 @@ const Depositar = () => {
       try {
         const r = await fetch(`/api/onramp?action=status&id=${encodeURIComponent(payin.payinId)}`);
         const data = await r.json();
+        // Estados finales sin pago: seguir esperando dejaría la pantalla colgada.
+        if (r.ok && (data.status === "failed" || data.status === "refunded")) {
+          setError(t(`deposit_spei.payin_${data.status}`));
+          setStep("error");
+          return;
+        }
         const confirmed = r.ok && (data.status === "completed" || data?.payment?.step === "completed");
         if (confirmed) {
           setStep("settling"); // SPEI confirmado → liquidar USDC + depositar al vault
@@ -141,7 +183,7 @@ const Depositar = () => {
     pollRef.current = setInterval(poll, 4000);
     poll();
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
-  }, [step, payin]);
+  }, [step, payin, t]);
 
   // Liquidación (Fase 6): SPEI confirmado → asegurar trustline USDC → backend acredita el
   // USDC a la wallet del usuario → se deposita al vault firmando con la wallet (Privy).
@@ -158,13 +200,21 @@ const Depositar = () => {
           await submitClassicXdr(r.signedXdr);
         }
         // 2) Liquidación: el backend envía el USDC equivalente a la wallet del usuario.
-        const sr = await fetch("/api/onramp?action=settle", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ payinId: payin.payinId, simulate: simulateRef.current }),
-        });
+        if (settleRef.current?.payinId !== payin.payinId) {
+          settleRef.current = {
+            payinId: payin.payinId,
+            call: fetch("/api/onramp?action=settle", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ payinId: payin.payinId, walletAddress: address }),
+            }),
+          };
+        }
+        const sr = (await settleRef.current.call).clone();
         const sd = await sr.json();
-        if (!sr.ok) throw new Error(sd.error || "No se pudo acreditar el USDC");
+        if (!sd.settled && sd.reason !== "already_settled") {
+          throw new Error(rejectionMessage(sd, t, i18n.language) || t("deposit_spei.generic_error"));
+        }
         const usd = (sd.amountUsd ?? payin.receiverUsd ?? 0) as number;
         // 3) Auto-depósito al vault (firma la wallet del usuario). Best-effort: si falla,
         //    el USDC queda en la wallet y el usuario puede depositar desde el flujo normal.
@@ -187,7 +237,7 @@ const Depositar = () => {
       }
     })();
     return () => { cancelled = true; };
-  }, [step, payin, address, sign, refreshChainData]);
+  }, [step, payin, address, sign, refreshChainData, t, i18n.language]);
 
   const copyClabe = async () => {
     if (!payin) return;
@@ -204,13 +254,6 @@ const Depositar = () => {
     setError("");
     setQuote(null);
     setVaulted(false);
-    simulateRef.current = false;
-  };
-
-  // Demo: forzar el "envío SPEI" sin esperar a BlindPay → dispara la liquidación on-chain.
-  const simulateSend = () => {
-    simulateRef.current = true;
-    setStep("settling");
   };
 
   return (
@@ -328,17 +371,8 @@ const Depositar = () => {
               <Clock className="w-4 h-4 animate-pulse" />
               {t("deposit_spei.waiting_payment")}
             </div>
-
-            {/* Demo: simular el envío SPEI sin esperar la confirmación de BlindPay (sandbox). */}
-            <button
-              onClick={simulateSend}
-              className="w-full flex items-center justify-center gap-2 rounded-2xl border border-dashed border-primary/40 text-primary px-5 py-3 text-xs font-bold active:scale-[0.98] transition-all"
-            >
-              <Send className="w-4 h-4" />
-              {t("deposit_spei.simulate_cta")}
-            </button>
-            <p className="text-[10px] text-center text-muted-foreground -mt-2">
-              {t("deposit_spei.simulate_hint")}
+            <p className="text-xs text-center text-muted-foreground -mt-2">
+              {t("deposit_spei.test_mode_hint")}
             </p>
           </div>
         )}

@@ -13,15 +13,21 @@ Vercel Node functions in `api/`, served from the same domain as the app
 (`https://www.projectvyn.dev/api/...`). All bodies are JSON. Validation errors from
 `api/validation.mjs` (zod) answer `400` with `{ "error": "<field>: <message>", "status": "error" }`.
 
-- **Auth:** none. No endpoint checks who is calling; addresses come from the request
-  ([pending](integrations/pending.md)).
-- **CORS:** `calculate-score`, `evaluate-and-mint`, `get-available-credit` and `nonce` send
-  `Access-Control-Allow-Origin: *` and answer `OPTIONS` with `200` (issue #94). The others
-  send no CORS headers, so only the app's own origin can call them from a browser.
+- **Auth:** a wallet session cookie from [`/api/auth`](#apiauth)
+  ([ADR-008](decisions/ADR-008-wallet-session.md)). Everything that moves money or spends
+  the admin key requires it: `evaluate-and-mint`, `onramp` `payin` and `settle`, `blindpay`
+  `payout` and `faucet-usdc`. The address in the body must be the session's, or the answer is
+  `401` `{ reason: "no_session" }` or `403` `{ reason: "address_mismatch" }`. Reads
+  (`quote`, `status`, score, credit) do not need it.
+- **CORS:** `api/_cors.mjs` echoes the `Origin` only when it is allowed: `ALLOWED_ORIGINS`,
+  the deployment's own Vercel domains and, outside production, `localhost`. Other origins
+  get no CORS headers. `OPTIONS` answers `204`. The app calls the API from its own domain,
+  which needs no CORS. `/api/health` and `/api/readiness` send no CORS headers.
 - **Logs:** one JSON line per event (`ts`, `level`, `reqId`, `event`, …) from
   `api/_logger.mjs`, plus `[metric]` lines for latency.
-- **Local:** `backend/server.js` mirrors most endpoints on port 3000, with older validation,
-  and lacks `/api/blindpay`.
+- **Local:** `backend/server.js` serves the API on port 3000. `/api/auth`,
+  `/api/evaluate-and-mint`, `/api/onramp`, `/api/blindpay` and `/api/faucet-usdc` use the real
+  handlers; the other routes are older copies.
 
 | Endpoint | Method | Used by |
 |---|---|---|
@@ -33,8 +39,7 @@ Vercel Node functions in `api/`, served from the same domain as the app
 | [`/api/blindpay`](#apiblindpay) | GET, POST | Retiros |
 | [`/api/health`](#get-apihealth-and-get-apireadiness) | GET | Deploy checks |
 | [`/api/readiness`](#get-apihealth-and-get-apireadiness) | GET | Keep-alive workflow, deploy checks |
-| [`/api/get-user-data`](#get-apiget-user-data-unused) | GET | Nobody |
-| [`/api/nonce`](#post-apinonce-unused) | POST | Nobody |
+| [`/api/auth`](#apiauth) | GET, POST | `ensureApiSession` (Perfil, before minting) |
 
 ---
 
@@ -74,7 +79,9 @@ with `200`. `maxDuration` is 60 s.
 ## POST /api/evaluate-and-mint
 
 Recomputes the score through `/api/calculate-score` and mints that tier on `vinculo_sbt`,
-signed by `SECRET_KEY_ADMIN`. **No nonce or signature is required** (issues #89, #90).
+signed by `SECRET_KEY_ADMIN`. **Requires a wallet session** for `userAddress`: `401`
+`{ reason: "no_session" }` without one, `403` `{ reason: "address_mismatch" }` if the session
+belongs to another wallet, `503` if the session is not configured.
 
 **Request**
 
@@ -116,8 +123,9 @@ The contract accepts a lower tier than the current one; only the same tier is re
 | 3 | Diamante | 1 500 |
 | 4 | Platino | 5 000 |
 
-On any contract, RPC or configuration error it still answers `200` with tier 0 and 0 credit
-(issue #96). `400` for a missing `userAddress`, `405` if not POST.
+It simulates `get_tier` with the user's own account as the source, so it needs no admin
+key. On a contract, RPC or configuration error it answers `502` `{ error }`, so an outage does
+not look like "no credit". `400` for a missing `userAddress`, `405` if not POST.
 
 ## POST /api/faucet-usdc
 
@@ -129,7 +137,10 @@ On any contract, RPC or configuration error it still answers `200` with tier 0 a
 | 200 | `{ "sent": false, "reason": "already_claimed" }` or `{ "sent": false, "reason": "no_trustline" }` |
 | 400 | `{ "error": "address inválida (dirección Stellar G…)" }` |
 | 405 | `{ "error": "Método no permitido" }` |
+| 409 | `{ "sent": false, "reason": "in_review" }`: the send may have gone through and needs a manual review |
+| 429 | `{ "sent": false, "reason": "ip_cap" }` or `{ "sent": false, "reason": "global_cap" }` |
 | 502 | `{ "error": "…" }` (e.g. `Horizon: {...op_underfunded...}`) |
+| 503 | `{ "error": "…" }`: Supabase failed or the faucet is not configured. No funds moved |
 
 See [USDC faucet](integrations/usdc-faucet.md).
 
@@ -144,13 +155,23 @@ least 10 USD, and the API rejects less than 175 MXN. See [BlindPay](integrations
 | `quote` | POST | `{ walletAddress, amountMxn, email? }` | `{ quoteId, senderMxn, receiverUsd, flatFeeUsd, partnerFeeUsd, rateMxnPerUsd, commercialRateMxnPerUsd, expiresAt }` |
 | `payin` | POST | same as `quote` | `{ payinId, status, clabe, senderMxn, receiverUsd, address, network, tracking, payment, txHash, quote: {…} }` |
 | `status` | GET | `&id=<payinId>` | Same fields as `payin` without `quote` |
-| `settle` | POST | `{ payinId, simulate? }` | `{ settled: true, to, amountUsd, hash, simulated }`, or `{ settled: false, reason: "not_paid", status }`, or `{ settled: false, reason: "already_settled" }` |
+| `settle` | POST | `{ payinId, walletAddress }` | `{ settled: true, to, amountUsd, hash }`, or `{ settled: false, reason: "not_paid", status }`, or `{ settled: false, reason: "already_settled", hash }` |
 
-Errors: `400` for an unknown action, validation or a missing `payinId`; `405` for the wrong
-method; `502` with `{ error }` for BlindPay, Supabase or Horizon failures.
+`settle` answers these with `{ settled: false, reason }`:
 
-`settle` with `simulate: true` pays an unpaid payin on testnet, and nothing checks the caller
-(issue #92).
+| Status | `reason` | Meaning |
+|---|---|---|
+| `403` | `forbidden` | The payin belongs to another wallet. |
+| `404` | `unknown_payin` | The payin is not in `ramp_payins`, so it was not created by this API. |
+| `409` | `payin_mismatch` | BlindPay reports another address or no valid amount. |
+| `409` | `in_review` | A reservation is in progress or never finished. It needs a manual review. |
+| `429` | `payin_cap`, `wallet_cap`, `global_cap` | Over a limit. See [BlindPay](integrations/blindpay.md#limits). |
+
+`quote` and `payin` answer `400` with `{ reason: "payin_cap", maxUsd }` over the per-payin limit.
+
+Other errors: `400` for an unknown action or validation; `405` for the wrong method; `503`
+with `{ error }` if Supabase fails, with no funds moved; `502` with `{ error }` for BlindPay or
+Horizon failures.
 
 ## /api/blindpay
 
@@ -158,16 +179,28 @@ USDC → SPEI. Amounts in USD (USDC), at least 10.
 
 | Action | Method | Body / query | Response 200 |
 |---|---|---|---|
-| `quote` | POST | `{ amount }` | `{ quoteId, senderUsd, receiverMxn, flatFeeUsd, partnerFeeUsd, rateMxnPerUsd, commercialRateMxnPerUsd, expiresAt }` |
-| `payout` | POST | `{ amount }` | `{ payoutId, status, quote: {…}, tracking, payment }` |
+| `quote` | POST | `{ amount }` | `{ quoteId, senderUsd, receiverMxn, flatFeeUsd, partnerFeeUsd, rateMxnPerUsd, commercialRateMxnPerUsd, expiresAt, fundingAddress }` |
+| `payout` | POST | `{ amount, walletAddress, fundingTxHash }` | `{ payoutId, status, quote: {…}, tracking, payment }` |
 | `status` | GET | `&id=<payoutId>` | `{ payoutId, status, tracking, payment }` |
 
-Errors: `400` for an unknown action or validation; `405` for the wrong method; `500`
-`{ "error": "BlindPay demo no configurado" }` without `BLINDPAY_DEMO_BANK_ACCOUNT_ID`; `502`
-with BlindPay's message.
+Before `payout`, the user pays `amount` USDC from `walletAddress` to `fundingAddress` in a
+single-payment transaction, and sends its hash as `fundingTxHash`. `payout` rejects it with
+`{ reason }`:
 
-`payout` sends from the backend payout wallet and does not check that the user withdrew from
-the vault first (issue #91).
+| Status | `reason` | Meaning |
+|---|---|---|
+| `404` | `funding_not_found` | Horizon does not have the transaction (yet). |
+| `400` | `funding_failed` | The transaction failed. |
+| `400` | `funding_expired` | It is older than 15 minutes. |
+| `400` | `funding_invalid` | It is not exactly one USDC payment to `fundingAddress`. |
+| `400` | `funding_insufficient` | It pays less than `amount`. |
+| `403` | `funding_wrong_sender` | It was not sent by `walletAddress`. |
+| `409` | `funding_already_used` | That hash already backs a payout. |
+
+Other errors: `400` for an unknown action or validation; `405` for the wrong method; `500`
+`{ "error": "BlindPay demo no configurado" }` without `BLINDPAY_DEMO_BANK_ACCOUNT_ID`; `503`
+without `OFFRAMP_FUNDING_ADDRESS` or if Supabase fails, with no payout; `502` with
+BlindPay's message.
 
 ## GET /api/health and GET /api/readiness
 
@@ -186,15 +219,22 @@ the vault first (issue #91).
   ([Supabase](integrations/supabase.md#keeping-the-project-awake)).
 - Any other method: `405` with an `Allow: GET` header.
 
-## GET /api/get-user-data (unused)
+## /api/auth
 
-`?address=G...` → `{ "totalXlmDeposited", "currentPosition", "depositCount", "nftLevel" }`.
-Despite the name, the amounts are in the pool's token (USDC), `depositCount` counts deposits
-and withdrawals, and `nftLevel` is approximated from the position, not the score. An unknown
-account returns zeros. `500` if `STAKING_CONTRACT_ID` is missing or the RPC fails. No caller.
+Wallet session ([ADR-008](decisions/ADR-008-wallet-session.md)). Select the operation with
+`?action=`.
 
-## POST /api/nonce (unused)
+| Action | Method | Body | Response 200 |
+|---|---|---|---|
+| `challenge` | POST | `{ address }` | `{ transaction, networkPassphrase }`: a challenge signed by the server, to sign and send back. Never submitted to the network. |
+| `verify` | POST | `{ transaction }` (signed by the wallet) | `{ address, expiresAt }` and the `vyn_session` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/api`, 60 min) |
+| `session` | GET | | `{ address, expiresAt }`, or `401` without a valid session |
+| `logout` | POST | | `{ ok: true }` and clears the cookie |
 
-`{ "address": "G..." }` → `{ "success": true, "nonce": "<hex>", "expires": <ms> }`. Kept in
-the function's memory for 5 minutes, which doesn't survive between serverless invocations,
-and no endpoint consumes it. No caller.
+Errors:
+
+| Status | When |
+|---|---|
+| `400` | Invalid address on `challenge`, or missing `transaction` on `verify`. |
+| `401` | `verify` with a challenge that is expired, already used, made by another server key or for another domain, or not signed by the address. |
+| `503` | `AUTH_SIGNING_SECRET` or `AUTH_JWT_SECRET` is missing, or Supabase fails. No session is issued. |

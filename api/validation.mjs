@@ -42,10 +42,6 @@ export const getAvailableCreditBodySchema = z.object({
   userAddress: nonEmptyString.describe("userAddress es requerido"),
 });
 
-export const getUserDataQuerySchema = z.object({
-  address: nonEmptyString.describe("address es requerido"),
-});
-
 // Monto en USD (USDC desde la UI). BlindPay exige ≥ $10 USD por transacción SPEI.
 const usdAmount = z.preprocess((value) => {
   if (typeof value === "string" && value.trim().length > 0) return Number(value);
@@ -53,10 +49,24 @@ const usdAmount = z.preprocess((value) => {
 }, z
   .number({ invalid_type_error: "debe ser un número" })
   .positive({ message: "debe ser mayor a 0" })
-  .min(10, { message: "el monto mínimo es 10 USDC (BlindPay exige ≥ $10 USD)" }));
+  .min(10, { message: "el monto mínimo es 10 USDC (BlindPay exige ≥ $10 USD)" })
+  .max(10_000, { message: "el monto máximo es 10,000 USDC por operación" }));
 
 export const blindpayQuoteBodySchema = z.object({
   amount: usdAmount,
+});
+
+export const blindpayPayoutBodySchema = z.object({
+  amount: usdAmount,
+  walletAddress: z
+    .string()
+    .trim()
+    .regex(/^G[A-Z2-7]{55}$/, { message: "dirección Stellar inválida" }),
+  fundingTxHash: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[0-9a-f]{64}$/, { message: "hash de transacción inválido" }),
 });
 
 export const blindpayStatusQuerySchema = z.object({
@@ -72,9 +82,10 @@ const mxnAmount = z.preprocess((value) => {
 }, z
   .number({ invalid_type_error: "debe ser un número" })
   .positive({ message: "debe ser mayor a 0" })
-  .min(175, { message: "el monto mínimo es ~175 MXN (BlindPay exige ≥ $10 USD)" }));
+  .min(175, { message: "el monto mínimo es ~175 MXN (BlindPay exige ≥ $10 USD)" })
+  .max(200_000, { message: "el monto máximo es 200,000 MXN por operación" }));
 
-// Dirección Stellar (cuenta clásica G…) de la wallet Accesly del usuario.
+// Dirección Stellar (cuenta clásica G…) de la wallet Privy del usuario.
 const stellarAddress = z
   .string()
   .trim()
@@ -89,6 +100,11 @@ export const onrampQuoteBodySchema = z.object({
   walletAddress: stellarAddress,
   amountMxn: mxnAmount,
   email: z.string().trim().email().optional(),
+});
+
+export const onrampSettleBodySchema = z.object({
+  payinId: nonEmptyString.describe("payinId es requerido"),
+  walletAddress: stellarAddress,
 });
 
 export const onrampStatusQuerySchema = z.object({

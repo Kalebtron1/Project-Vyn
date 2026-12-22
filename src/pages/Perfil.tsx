@@ -2,13 +2,13 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "@/context/AppContext";
 import { useWallet } from "@/hooks/useWallet";
-import { fetchContractBalance } from "../stellar/queries";
 import { recordMint } from "../stellar/activity";
 import { Shield, Wallet, Star, ChevronRight, LogOut, HelpCircle, Bell, Loader2, Award, Lock, Activity, Medal, Globe, CircleCheck, Fingerprint, KeyRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useFormatters } from "@/lib/format";
 import AppShell from "@/components/AppShell";
 import LanguageToggle from "@/components/LanguageToggle";
+import ThemeToggle from "@/components/ThemeToggle";
 import NFTModal from "@/components/NFTModal";
 import { toast } from "@/hooks/use-toast";
 import { requestAccess } from "@stellar/freighter-api";
@@ -21,9 +21,9 @@ import {
   privyLinkPasskey,
   usePrivyBridge,
 } from "@/lib/privyBridge";
-import { FREIGHTER_ID } from "@/lib/stellarWalletsKit";
-import { useRefreshChainData } from "@/lib/chainData";
+import { useCredit, useRefreshChainData, useSavings, useScore } from "@/lib/chainData";
 import { useMobileWallet } from "@/hooks/useMobileWallet";
+import { ensureApiSession } from "@/lib/apiSession";
 import { hasUsdcTrustline, buildUsdcTrustlineXdr, submitClassicXdr, ensureTestnetAccount } from "@/stellar/trustline";
 
 // Logo "G" de Google (lucide no incluye logos de marcas).
@@ -157,6 +157,13 @@ const Perfil = () => {
       let faucetMsg = "";
       let faucetIssue: { title: string; desc: string } | null = null;
       try {
+        // El faucet exige la sesión de esta wallet (una firma por hora).
+        const session = await ensureApiSession(walletAddress, sign);
+        if (session.ok === false) {
+          const sessionError = new Error(session.cancelled ? t("profile.session_cancelled_faucet") : t("profile.session_failed"));
+          sessionError.name = "ApiSessionError";
+          throw sessionError;
+        }
         const fr = await fetch("/api/faucet-usdc", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -173,6 +180,12 @@ const Perfil = () => {
             title: t("profile.usdc_faucet_failed_title"),
             desc: t("profile.usdc_faucet_no_trustline"),
           };
+        } else if (fd.reason === "ip_cap" || fd.reason === "global_cap" || fd.reason === "in_review") {
+          setFaucetFailed(true);
+          faucetIssue = {
+            title: t("profile.usdc_faucet_failed_title"),
+            desc: t(`profile.usdc_faucet_${fd.reason}`),
+          };
         } else {
           // 502 u otro fallo del backend (p. ej. SECRET_KEY_ADMIN). Surface del motivo.
           setFaucetFailed(true);
@@ -181,11 +194,11 @@ const Perfil = () => {
             desc: fd?.error || t("profile.usdc_faucet_failed_desc"),
           };
         }
-      } catch {
+      } catch (e) {
         setFaucetFailed(true);
         faucetIssue = {
           title: t("profile.usdc_faucet_failed_title"),
-          desc: t("profile.usdc_faucet_failed_desc"),
+          desc: e instanceof Error && e.name === "ApiSessionError" ? e.message : t("profile.usdc_faucet_failed_desc"),
         };
       }
 
@@ -234,141 +247,31 @@ const Perfil = () => {
     }
   };
 
-  const [loadingProfile, setLoadingProfile] = useState(true);
-
   const [isMinting, setIsMinting] = useState(false);
   const [showNFTModal, setShowNFTModal] = useState(false);
   const [nftTxHash, setNftTxHash] = useState<string | undefined>();
   const [lastMintedLevel, setLastMintedLevel] = useState("Bronce");
 
-  // --- ESTADOS ON-CHAIN ACTUALIZADOS ---
-  const [onChainUsdc, setOnChainUsdc] = useState<number | string>(0);
-  const [availableCredit, setAvailableCredit] = useState(0); // <-- Nueva métrica real
-  const [nftTier, setNftTier] = useState("Bronce");
-  
-  const [riskData, setRiskData] = useState({ 
-    score: 0, 
-    tier: 0, 
-  });
-  const [historyGate, setHistoryGate] = useState({
-    historyCount: 0,
-    minHistoryRequired: 3,
-    isHistoryEligible: false,
-  });
+  // Mismas lecturas en caché que Inicio (ADR-003): ahorro, tier on-chain y score siempre
+  // coinciden entre pantallas, y se refrescan juntas tras un depósito o un mint.
+  const savings = useSavings(walletAddress);
+  const credit = useCredit(walletAddress);
+  const score = useScore(walletAddress);
+  const loadingProfile = !!walletAddress && (savings.isPending || credit.isPending);
+
+  const onChainUsdc = savings.data?.position ?? 0;
+  const availableCredit = credit.data?.availableCredit ?? 0;
+  const nftTier = credit.data?.tierName ?? "Bronce";
+  const riskData = { score: Number(score.data?.score) || 0, tier: Number(credit.data?.tier) || 0 };
+  const eligibility = score.data?.eligibility;
+  const historyGate = {
+    historyCount: Number(eligibility?.historyCount) || 0,
+    minHistoryRequired: Number(eligibility?.minHistoryRequired) || 3,
+    isHistoryEligible: Boolean(eligibility?.isHistoryEligible),
+  };
 
   const displayName = walletAddress ? shortWallet : "Conecta tu wallet";
   const initials = walletAddress ? walletAddress.slice(0, 2).toUpperCase() : "WL";
-
-  // 1. LECTURA HÍBRIDA (Balance Directo + API de Crédito/Tier)
-  useEffect(() => {
-    const fetchBlockchainData = async () => {
-      if (!walletAddress) {
-        setLoadingProfile(false);
-        return;
-      }
-
-      try {
-        setLoadingProfile(true);
-
-        // --- A. OBTENER SALDO DIRECTO (Tu función Queries) ---
-        const balance = await fetchContractBalance(walletAddress);
-        setOnChainUsdc(balance);
-        
-        // --- B. OBTENER TIER Y LÍMITE DE CRÉDITO (Tu API de Vercel) ---
-        try {
-          const tierResponse = await fetch(`/api/get-available-credit`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ userAddress: walletAddress })
-          });
-
-          if (tierResponse.ok) {
-            const tierData = await tierResponse.json();
-            if (tierData.success) {
-              setNftTier(tierData.tierName);
-              setAvailableCredit(tierData.availableCredit); // <-- Dato real de tu lógica
-              setRiskData(prev => ({ ...prev, tier: tierData.tier }));
-            }
-          }
-        } catch (apiError) {
-          console.warn("Error consultando Tier API:", apiError);
-        }
-
-      } catch (error) {
-        console.error("Error general leyendo blockchain:", error);
-      } finally {
-        setLoadingProfile(false);
-      }
-    };
-
-    fetchBlockchainData();
-  }, [walletAddress]);
-
-  // 2. MOTOR DE RIESGO (Score basado en balance real)
-  useEffect(() => {
-    const fetchRiskScore = async () => {
-      if (!walletAddress) return;
-      try {
-        const response = await fetch(`/api/calculate-score`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ 
-            address: walletAddress, 
-            totalDeposited: Number(onChainUsdc),
-            depositCount: Number(onChainUsdc) > 0 ? 1 : 0 // Fallback mínimo
-          }) 
-        });
-        const data = await response.json();
-        if (data.score !== undefined) {
-          const eligibility = data?.eligibility || {};
-          setHistoryGate({
-            historyCount: Number(eligibility?.historyCount) || 0,
-            minHistoryRequired: Number(eligibility?.minHistoryRequired) || 3,
-            isHistoryEligible: Boolean(eligibility?.isHistoryEligible),
-          });
-
-          // Sync on-chain tier/credit after computing score so UI matches backend state
-          try {
-            const tierResponse = await fetch(`/api/get-available-credit`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ userAddress: walletAddress })
-            });
-
-            let blockchainTier = 0;
-            let blockchainTierName = "Bronce";
-            let blockchainAvailableCredit = 0;
-
-            if (tierResponse.ok) {
-              const tierData = await tierResponse.json();
-              if (tierData.success) {
-                blockchainTier = Number(tierData.tier) || 0;
-                blockchainTierName = tierData.tierName || blockchainTierName;
-                blockchainAvailableCredit = tierData.availableCredit || 0;
-                setNftTier(blockchainTierName);
-                setAvailableCredit(blockchainAvailableCredit);
-              }
-            }
-
-            // Score en vivo: refleja depósitos/retiros sin piso por tier (el tier
-            // on-chain solo gobierna lo ya minteado, no el avance del score).
-            const dynamicScore = Number(data.score) || 0;
-
-            setRiskData(prev => ({ ...prev, score: dynamicScore, tier: blockchainTier }));
-
-          } catch (err) {
-            console.warn('Error sincronizando tier despues de score:', err);
-            // Fallback: set dynamic score
-            setRiskData(prev => ({ ...prev, score: data.score }));
-          }
-        }
-      } catch (error) {
-        console.error("Error sincronizando matemáticas:", error);
-      }
-    };
-    
-    if (!loadingProfile) fetchRiskScore();
-  }, [onChainUsdc, walletAddress, loadingProfile]);
 
   // Lógica de visualización de progreso alineada con ProgressRing:
   // avance dentro del rango del nivel actual hacia el siguiente nivel.
@@ -414,20 +317,16 @@ const Perfil = () => {
     if (!walletAddress) return;
     setIsMinting(true);
     try {
-      // 1) Solo validamos que la wallet conectada sea la misma en Freighter.
-      // El mint lo firma el admin; este chequeo solo confirma que la wallet de Freighter
-      // coincide. Solo aplica si el provider conectado ES Freighter. Para cualquier otra
-      // wallet (Privy, Albedo, xBull, Lobstr, Hana, Rabet) requestAccess() de Freighter
-      // lanzaría y caería al toast de "conexión inestable", así que lo saltamos.
-      if (provider === FREIGHTER_ID) {
-        // Con timeout para que un popup de Freighter que nunca responde no deje el botón colgado.
-        const access = await Promise.race([
-          requestAccess(),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Freighter no respondió a tiempo")), 30000)
-          ),
-        ]);
-        if (!access?.address || access.address !== walletAddress) throw new Error("Conecta la misma wallet en Freighter");
+      // 1) El mint lo firma y paga el admin: el backend exige una sesión que pruebe que
+      // esta wallet es del usuario. Pide la firma del desafío solo si no hay sesión vigente.
+      const session = await ensureApiSession(walletAddress, sign);
+      if (session.ok === false) {
+        toast({
+          title: t("profile.session_title"),
+          description: session.cancelled ? t("profile.session_cancelled") : t("profile.session_failed"),
+          variant: "destructive",
+        });
+        return;
       }
 
       const response = await fetch(`/api/evaluate-and-mint`, {
@@ -449,17 +348,8 @@ const Perfil = () => {
       }
       if (response.ok && data?.status === "minted") {
         const mintedLevel = data.tierName || nftTier;
-        const mintedTier = Number(data.tier) || 0;
 
-        setNftTier(mintedLevel);
         setLastMintedLevel(mintedLevel);
-        setRiskData(prev => ({ ...prev, tier: mintedTier }));
-
-        // Sincroniza el crédito visual con el nivel recién minteado.
-        if (mintedTier === 1) setAvailableCredit(300);
-        if (mintedTier === 2) setAvailableCredit(600);
-        if (mintedTier === 3) setAvailableCredit(1500);
-        if (mintedTier === 4) setAvailableCredit(5000);
 
         setNftTxHash(data.txHash);
         setShowNFTModal(true);
@@ -543,7 +433,7 @@ const Perfil = () => {
   };
 
   const menuItems = [
-    { icon: Bell, label: t("profile.menu_notifications"), detail: t("profile.menu_notifications_detail"), action: () => navigate("/notificaciones") },
+    { icon: Bell, label: t("profile.menu_notifications"), detail: "", action: () => navigate("/notificaciones") },
     { icon: HelpCircle, label: t("profile.menu_help"), detail: "", action: () => navigate("/ayuda") },
     { icon: LogOut, label: t("profile.menu_logout"), detail: "", destructive: true, action: handleLogout },
   ];
@@ -715,7 +605,7 @@ const Perfil = () => {
             </div>
           </div>
 
-          {/* Tu wallet: ver balances. Accesly abre su panel; otras, su extensión. */}
+          {/* Tu wallet: ver balances. Privy abre su panel; otras, su extensión. */}
           <div className="card-elevated p-6 animate-fade-up">
             <div className="flex items-center gap-2 mb-4">
               <Wallet className="w-5 h-5 text-primary" />
@@ -825,6 +715,12 @@ const Perfil = () => {
               <span className="text-sm font-semibold text-foreground">Idioma / Language</span>
             </div>
             <LanguageToggle />
+          </div>
+
+          {/* En móvil el encabezado ya no lleva el cambio de tema. */}
+          <div className="card-elevated p-6 flex items-center justify-between animate-fade-up" style={{ animationDelay: "120ms" }}>
+            <span className="text-sm font-semibold text-foreground">{t("common.toggle_theme")}</span>
+            <ThemeToggle className="bg-secondary" />
           </div>
         </div>
       </div>

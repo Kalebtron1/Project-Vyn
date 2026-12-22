@@ -62,7 +62,6 @@ The modal refuses a different address than the session's. See [DeFindex](integra
 /depositar: amount in MXN ─▶ (500 ms) POST /api/onramp?action=quote ─▶ USDC to receive
 "Generar CLABE" ─▶ POST /api/onramp?action=payin ─▶ CLABE
 poll GET /api/onramp?action=status every 4 s until "completed" (sandbox: ~30 s)
-   or "Simular envío SPEI"
 settle: USDC trustline if missing (user signs)
         POST /api/onramp?action=settle ─▶ admin sends the USDC to the user
         depositToVault (user signs; best effort) ─▶ refresh ─▶ success
@@ -73,16 +72,17 @@ See [BlindPay](integrations/blindpay.md) and [SPEI testing](spei-testing.md).
 ## 5. Score and SBT mint
 
 ```
-Perfil ─▶ fetchContractBalance + POST /api/get-available-credit (current tier)
-       ─▶ POST /api/calculate-score { address }
+Perfil ─▶ useSavings + useCredit (POST /api/get-available-credit, current tier)
+       ─▶ useScore (POST /api/calculate-score { address }), the same cached reads as Inicio
             getOnChainAggregates: staking_pool.get_total_deposited / get_total_withdrawn /
             get_position / get_tx_count (simulations)
             computeFinancialReputation ─▶ { score, tier, eligibility, metrics }
 "Reclamar NFT" (enabled when the score's tier is higher than the on-chain tier and the
 balance is not 0)
-  Freighter sessions: requestAccess() must return the same address
-  ─▶ POST /api/evaluate-and-mint { userAddress, totalVolume }
-       ─▶ POST /api/calculate-score (same deployment, over HTTP)
+  ensureApiSession: the wallet signs the /api/auth challenge if there is no session
+  ─▶ POST /api/evaluate-and-mint { userAddress } with the session cookie
+       ─▶ 401 without a session · 403 if it belongs to another wallet
+       ─▶ same score as /api/calculate-score, computed in process
        ─▶ anomaly? 422  ·  tier 0? { status: "pending" }
        ─▶ vinculo_sbt.mint(admin, user, tier) signed by SECRET_KEY_ADMIN
        ─▶ poll getTransaction up to 45 s ─▶ { status: "minted", txHash, tier, tierName }
@@ -113,7 +113,7 @@ useCredit(address) (shared by CreditSection, ProgressRing, NftLevelCard, Histori
 tier ≥ 1 ─▶ show the limit and the withdraw button · tier 0 ─▶ locked
 ```
 
-Read once and cached; refreshed after a mint, loan or repayment. Any error returns tier 0.
+Read once and cached; refreshed after a mint, loan or repayment. An error answers `502`.
 
 ## 7. Loan and repayment
 

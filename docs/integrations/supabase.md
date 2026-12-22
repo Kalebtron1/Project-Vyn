@@ -1,6 +1,6 @@
 ---
 tags: [integration, supabase, backend]
-updated: 2026-10-22
+updated: 2026-11-02
 files:
   - api/_supabase.mjs
   - api/_faucet-core.mjs
@@ -13,52 +13,87 @@ files:
 
 Small Postgres store used only by the backend, through Supabase's REST API (PostgREST).
 It is **not** used for login or user profiles: auth was removed in June 2026 and Supabase came
-back only to keep three idempotency and mapping tables for the faucet and the SPEI on-ramp.
+back only to keep idempotency and mapping tables for the faucet and the SPEI on-ramp.
 
 ## What it stores
 
 | Table | Primary key | Written by | Purpose |
 |---|---|---|---|
-| `onramp_users` | `wallet_address` | `upsertOnrampUser` | Maps a Stellar address to its BlindPay receiver and blockchain wallet. |
-| `faucet_claims` | `wallet_address` | `recordFaucetClaim` | One faucet claim per wallet. |
-| `onramp_settlements` | `payin_id` | `recordSettlement` | One USDC settlement per BlindPay payin (with amount and tx hash). |
+| `ramp_customers` | `wallet_address` | `upsertRampCustomer` | Maps a Stellar address to its BlindPay receiver and blockchain wallet. |
+| `ramp_payins` | `payin_id` | `saveRampPayin` | Each payin with the wallet it was created for and its amounts. |
+| `ramp_settlements` | `payin_id` | `reserve_settlement`, `finish_settlement` | One USDC settlement per payin. |
+| `faucet_grants` | `wallet_address` | `reserve_faucet`, `finish_faucet` | One grant per wallet, with a hashed IP for the daily limit. |
+| `ramp_payouts` | `id` (`funding_tx_hash` unique) | `insertRampPayout`, `updateRampPayout`, `finishRampPayout` | One SPEI payout per verified USDC funding payment, with its status. |
+| `faucet_claims` | `wallet_address` | Nothing | Old claims. Still checked by the faucet and read by `pingSupabase`. |
+| `onramp_users` | `wallet_address` | Nothing | Old mapping. Read only for wallets missing from `ramp_customers`. |
+| `onramp_settlements` | `payin_id` | Nothing | Old settlements. Copied by `0003_backfill.sql`. |
 
-Only `onramp_users` has its `create table` statement in a code comment (`api/_supabase.mjs`).
-The other two tables exist in the project but their DDL is not in the repo. There are no
-migrations; if the project is recreated, the tables must be created by hand.
+## Migrations
+
+The schema lives in `supabase/migrations`. They are pasted into the SQL Editor of the
+Supabase dashboard, in order, once each. `src/test/supabase-migrations.test.ts` runs them
+on an embedded Postgres ([PGlite](https://pglite.dev)), so `npm test` covers the real SQL.
+
+| File | What it does |
+|---|---|
+| `0001_baseline_close_access.sql` | The three tables above and the closed access. Safe to repeat. |
+| `0002_ramp_schema.sql` | New tables and atomic functions. Runs once. The on-ramp, faucet and off-ramp use them. |
+| `0003_backfill.sql` | Copies current rows to the new tables, without emails. Safe to repeat. Run it again each time an endpoint moves to the new tables. |
+
+Other new tables, not used yet except where noted:
+
+| Table | Purpose |
+|---|---|
+| `daily_budgets` | Amount spent per budget and UTC day, to enforce global caps. Used by the on-ramp and faucet. |
+| `webhook_events` | Webhook deliveries already received. |
+| `used_auth_challenges` | Session challenges already used ([ADR-008](../decisions/ADR-008-wallet-session.md)). |
+| `rate_limits` | Hits per time window. |
+
+Amounts are integer cents. `reserve_settlement` and `reserve_faucet` check limits and write
+in one transaction, with a lock per wallet, before any money moves; `finish_*` closes the
+reservation. Only a declared failure can be retried. A reservation that never finishes stays
+blocked, because the USDC may have been sent, and needs a manual review. See
+[ADR-007](../decisions/ADR-007-supabase-fail-closed.md).
 
 ## How it works
 
 `api/_supabase.mjs` wraps `fetch` to `${SUPABASE_URL}/rest/v1/<table>` with the key in both
 the `apikey` and `Authorization: Bearer` headers. Upserts use
-`?on_conflict=<pk>` with `Prefer: resolution=merge-duplicates` (users) or
-`resolution=ignore-duplicates` (claims, settlements).
+`?on_conflict=<pk>` with `Prefer: resolution=merge-duplicates` (customers) or
+`resolution=ignore-duplicates` (claims).
 
 | Function | Called from | Request |
 |---|---|---|
-| `getOnrampUserByWallet(address)` | `ensureBlockchainWallet` (`_blindpay-onramp.mjs`) | `GET onramp_users?wallet_address=eq.…&limit=1` |
-| `upsertOnrampUser(row)` | `ensureBlockchainWallet` | `POST onramp_users?on_conflict=wallet_address` |
+| `getRampCustomer(address)` | `ensureBlockchainWallet` (`_blindpay-onramp.mjs`) | `GET ramp_customers?wallet_address=eq.…&limit=1` |
+| `getLegacyOnrampUser(address)` | `ensureBlockchainWallet` | `GET onramp_users?wallet_address=eq.…&limit=1` |
+| `upsertRampCustomer(row)` | `ensureBlockchainWallet` | `POST ramp_customers?on_conflict=wallet_address` |
+| `saveRampPayin(row)` | `quoteAndPayin` | `POST ramp_payins` |
+| `getRampPayin(payinId)` | `settlePayin` | `GET ramp_payins?payin_id=eq.…&limit=1` |
+| `updateRampPayinStatus(payinId, status)` | `settlePayin` | `PATCH ramp_payins?payin_id=eq.…` |
+| `getSettlementStatus(payinId)` | `settlePayin` | `GET ramp_settlements?payin_id=eq.…&limit=1` |
+| `reserveSettlement`, `finishSettlement` | `settlePayin` | `POST rpc/<function>` |
 | `hasClaimedFaucet(address)` | `sendFaucetUsdc` (`_faucet-core.mjs`) | `GET faucet_claims?wallet_address=eq.…` |
-| `recordFaucetClaim(address)` | `sendFaucetUsdc` | `POST faucet_claims?on_conflict=wallet_address` |
-| `hasSettledPayin(payinId)` | `settlePayin` (`_blindpay-onramp.mjs`) | `GET onramp_settlements?payin_id=eq.…` |
-| `recordSettlement(payinId, …)` | `settlePayin` | `POST onramp_settlements?on_conflict=payin_id` |
+| `reserveFaucet`, `finishFaucet` | `sendFaucetUsdc` | `POST rpc/<function>` |
+| `insertRampPayout(row)` | `payoutWithFunding` (`_offramp.mjs`) | `POST ramp_payouts?on_conflict=funding_tx_hash` (ignore duplicates, returns the row) |
+| `updateRampPayout(id, fields)` | `payoutWithFunding` | `PATCH ramp_payouts?id=eq.…` |
+| `finishRampPayout(payoutId, status)` | `api/blindpay.js` (`status`) | `PATCH ramp_payouts?blindpay_payout_id=eq.…&status=eq.submitted` |
 | `pingSupabase()` | `api/readiness.js` | `GET faucet_claims?select=claimed_at&limit=1` (5 s timeout) |
+| `consumeAuthChallenge` | `verifyChallenge` (`_session.mjs`) | `POST rpc/consume_auth_challenge` |
+| `hitRateLimit` | Nothing yet | `POST rpc/hit_rate_limit` |
 
-**Fallback without configuration.** If `SUPABASE_URL` or a key is missing, every function
-uses an in-memory `Map`/`Set` instead. That keeps local development working, but on Vercel
-each function instance has its own memory, so dedup and idempotency effectively disappear.
-Production must have the variables set; `/api/readiness` reports `"not_configured"` when
-they are missing.
+**Without configuration.** If `SUPABASE_URL` or `SUPABASE_SERVICE_ROLE_KEY` is missing, the
+table functions use an in-memory `Map`/`Set` so local development and previews keep working.
+In production (`VERCEL_ENV=production`) they throw instead, because each function instance
+would have its own memory and the same payment could go out twice. The `rpc` functions throw
+in every environment, so `settle` and the faucet need Supabase even locally. `/api/readiness` reports
+`"not_configured"` when the variables are missing.
 
 ## Environment variables
-
-None of these are in `.env.example` yet (see [pending integrations](pending.md)).
 
 | Variable | Where | Notes |
 |---|---|---|
 | `SUPABASE_URL` | Vercel (server only) | Project URL. A trailing `/` is stripped. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Vercel (server only) | Preferred. Bypasses RLS, so the tables can deny `anon`. |
-| `SUPABASE_KEY` | Vercel (server only) | Fallback (anon / publishable key). Only works if RLS policies let `anon` read and write. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Vercel (server only) | Secret key (`sb_secret_…`). Bypasses RLS, so the tables deny `anon`. |
 
 Never prefix them with `VITE_`: they would end up in the browser bundle.
 
@@ -92,19 +127,16 @@ If the repo goes quiet, re-enable it from the Actions tab.
 
 | Situation | What happens |
 |---|---|
-| Project paused or down | `pingSupabase` throws → readiness `503`, keep-alive job fails. Faucet: dedup check fails open (logs a warning and still sends USDC). On-ramp: `ensureBlockchainWallet` and `settlePayin` throw → `502` to the client, no funds move. |
-| Variables missing in Vercel | Silent in-memory fallback (see above). Readiness shows `"not_configured"`; the keep-alive job fails. |
-| `recordFaucetClaim` fails after sending | USDC was already sent; the claim is not recorded, so the wallet can claim again. |
-| `recordSettlement` fails after sending | USDC was already sent but the endpoint returns `502`; a retry sends it again. |
-| Two `settle` calls at the same time | Both can pass `hasSettledPayin` before either records (issue #92). |
+| Project paused or down | `pingSupabase` throws → readiness `503`, keep-alive job fails. On-ramp and faucet answer `503`, no funds move. |
+| Variables missing in production | On-ramp and faucet answer `503`, no funds move. Readiness shows `"not_configured"`; the keep-alive job fails. |
+| `finish_settlement` or `finish_faucet` fails after sending | The endpoint returns the hash and logs the failure. The reservation stays closed, so a retry does not pay again. |
+| Two `settle` calls at the same time | `reserve_settlement` lets only one through. |
 
 ## Security notes
 
-- Use the service-role key on the server and keep RLS on, with no policies for `anon` or
+- Use the secret key on the server and keep RLS on, with no policies for `anon` or
   `authenticated`. A permissive policy makes these tables writable by anyone who has the
   publishable key, which would let them delete a settlement or claim row and repeat a payout.
-- The reservation for settlements should be an insert that fails on conflict **before** the
-  transfer, not a read followed by a write (issue #92).
 
 ## Related
 
