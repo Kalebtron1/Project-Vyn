@@ -3,13 +3,7 @@ import { applyCors } from "./_cors.mjs";
 import { createLogger } from "./_logger.mjs";
 import { validateBody, getAvailableCreditBodySchema, reportValidationError } from "./validation.mjs";
 
-const CREDIT_LIMITS = {
-  0: { name: "Bronce", amount: 0 },
-  1: { name: "Plata", amount: 300 },
-  2: { name: "Oro", amount: 600 },
-  3: { name: "Diamante", amount: 1500 },
-  4: { name: "Platino", amount: 5000 }
-};
+import { CREDIT_CURRENCY, creditForTier } from "./_credit-limits.mjs";
 
 const RPC_URL = "https://soroban-testnet.stellar.org";
 
@@ -66,7 +60,7 @@ export default async function handler(req, res) {
   const t0 = Date.now();
   try {
     const finalTier = await readTier(userAddress);
-    const config = CREDIT_LIMITS[finalTier] || CREDIT_LIMITS[0];
+    const config = creditForTier(finalTier);
 
     log.info("get_available_credit.done", {
       userAddress,
@@ -76,14 +70,14 @@ export default async function handler(req, res) {
     });
     const latencyMs = Date.now() - t0;
     // METRIC: get-available-credit latency and resolved tier
-    console.log(`[metric] get-available-credit latency=${latencyMs}ms tier=${finalTier} credit=${config.amount}XLM`);
+    console.log(`[metric] get-available-credit latency=${latencyMs}ms tier=${finalTier} credit=${config.amount}${CREDIT_CURRENCY}`);
 
     return res.status(200).json({
       success: true,
       tier: finalTier,
       tierName: config.name,
       availableCredit: config.amount,
-      currency: "XLM"
+      currency: CREDIT_CURRENCY
     });
 
   } catch (error) {

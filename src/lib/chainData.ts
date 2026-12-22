@@ -21,6 +21,7 @@ export interface CreditInfo {
   availableCredit?: number;
   tier?: number;
   tierName?: string;
+  currency?: string;
   anomaly?: boolean;
 }
 

@@ -217,7 +217,7 @@ The score comes from the user's on-chain counters in `staking_pool`
 `score = min(position / deposited, 1) × log10(txCount + 1) × 100`, multiplied by 0.2 if the
 position is below 10 % of what was deposited, and capped at 1 000. Tiers 3 and 4 are
 practically unreachable with this curve (issue #95). The tier is stored on-chain by
-`api/evaluate-and-mint.js`; the credit limits live in both `api/get-available-credit.js`
+`api/evaluate-and-mint.js`; the credit limits live in both `api/_credit-limits.mjs`
 (`CREDIT_LIMITS`) and `vinculo_lending` (`max_principal_for_tier`).
 
 ---
@@ -229,7 +229,7 @@ practically unreachable with this curve (issue #95). The tier is stored on-chain
 | Add a page | `src/pages/`, a lazy route in `src/App.tsx`, `src/components/navItems.ts` if it needs a tab |
 | Show on-chain data | A hook in `src/lib/chainData.ts` (no polling, [ADR-003](decisions/ADR-003-no-polling-cache.md)) |
 | Add user-facing text | `src/i18n/locales/es.ts` and `en.ts` |
-| Change credit limits | `api/get-available-credit.js` `CREDIT_LIMITS` **and** `max_principal_for_tier` in `vinculo_lending` (redeploy) |
+| Change credit limits | `api/_credit-limits.mjs` `CREDIT_LIMITS` **and** `max_principal_for_tier` in `vinculo_lending` (redeploy) |
 | Change score thresholds or formula | `api/_scoring-core.mjs`, plus `tierFromScore` in `Perfil.tsx` and the thresholds in `ProgressRing` |
 | Add an API endpoint | Prefer a new `action` in an existing function; a new `api/<name>.js` uses one of the 2 remaining Vercel functions. Shared code goes in `api/_<name>.mjs`. |
 | Add a contract call | Read: `src/stellar/` + a `chainData` hook. Write: build, `prepareTransaction`, sign with the wallet layer, wait for confirmation, refresh. |

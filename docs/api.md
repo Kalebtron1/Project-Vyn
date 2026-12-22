@@ -112,10 +112,13 @@ The contract accepts a lower tier than the current one; only the same tier is re
 **Response 200**
 
 ```json
-{ "success": true, "tier": 2, "tierName": "Oro", "availableCredit": 600, "currency": "XLM" }
+{ "success": true, "tier": 2, "tierName": "Oro", "availableCredit": 600, "currency": "USDC" }
 ```
 
-| Tier | Name | Credit (XLM) |
+`currency` is the token the lending pool lends (USDC). Limits live in `api/_credit-limits.mjs`
+and must match `max_principal_for_tier` in `vinculo_lending`.
+
+| Tier | Name | Credit (USDC) |
 |---|---|---|
 | 0 | Bronce | 0 |
 | 1 | Plata | 300 |
@@ -124,8 +127,9 @@ The contract accepts a lower tier than the current one; only the same tier is re
 | 4 | Platino | 5 000 |
 
 It simulates `get_tier` with the user's own account as the source, so it needs no admin
-key. On a contract, RPC or configuration error it answers `502` `{ error }`, so an outage does
-not look like "no credit". `400` for a missing `userAddress`, `405` if not POST.
+key. On a contract, RPC or configuration error (for example a missing `NFT_CONTRACT_ID`) it
+answers `502` `{ error }`, so an outage does not look like "no credit". The credit section
+shows a retryable error state for it. `400` for a missing `userAddress`, `405` if not POST.
 
 ## POST /api/faucet-usdc
 

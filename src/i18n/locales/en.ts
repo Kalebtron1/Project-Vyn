@@ -195,7 +195,11 @@ const en = {
     expires_in: "Expires in: {{time}}",
     limit_label: "Available credit limit based on your SBT",
     withdraw_button: "Withdraw to my Wallet",
-    pay_button: "Pay {{amount}} XLM",
+    pay_button: "Pay {{amount}} {{currency}}",
+    load_error_title: "We couldn't load your credit",
+    load_error_description:
+      "This is a connection problem, not a zero limit. Try again in a few seconds.",
+    retry: "Try again",
     authorizing: "Authorizing...",
     processing: "Processing...",
     frozen_title: "ACCOUNT FROZEN!",
@@ -204,7 +208,7 @@ const en = {
     footer_network:
       "The withdrawal creates a transaction on the Stellar Testnet.",
     footer_interest:
-      "Total due at maturity (1 month): {{amount}} XLM (Includes 5% interest)",
+      "Total due at maturity (1 month): {{amount}} {{currency}} (Includes 5% interest)",
     tiers: {
       "0": "Bronze",
       "1": "Silver",
